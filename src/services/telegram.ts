@@ -1,7 +1,7 @@
 const CHUNK_SIZE = 3400;
-const META_KEY = 'fm3_meta';
-const CHUNK_PREFIX = 'fm3_c';
-const AI_CFG_KEY = 'fm3_ai_cfg';
+const META_KEY = 'fm2_meta';
+const CHUNK_PREFIX = 'fm2_c';
+const MONO_TOKEN_KEY = 'fm2_mono_token';
 const CLOUD_TIMEOUT_MS = 2500;
 
 interface TelegramWebApp {
@@ -17,6 +17,7 @@ interface TelegramWebApp {
   expand?: () => void;
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
+  openLink?: (url: string) => void;
   HapticFeedback?: {
     impactOccurred?: (style: 'light' | 'medium' | 'heavy') => void;
     notificationOccurred?: (type: 'error' | 'success' | 'warning') => void;
@@ -24,13 +25,12 @@ interface TelegramWebApp {
   CloudStorage?: {
     getItem: (key: string, cb: (err: unknown, value?: string) => void) => void;
     setItem: (key: string, value: string, cb: (err: unknown, ok?: boolean) => void) => void;
-    getItems?: (keys: string[], cb: (err: unknown, values?: Record<string, string>) => void) => void;
   };
 }
 
 function getTg(): TelegramWebApp | null {
   if (typeof window === 'undefined') return null;
-  return ((window as unknown as { Telegram?: { WebApp?: TelegramWebApp } }).Telegram?.WebApp) || null;
+  return (window as unknown as { Telegram?: { WebApp?: TelegramWebApp } }).Telegram?.WebApp || null;
 }
 
 export function isTelegramMiniApp(): boolean {
@@ -53,11 +53,24 @@ export function initTelegramWebApp(): void {
   try {
     tg.ready?.();
     tg.expand?.();
-    tg.setHeaderColor?.('#0B0F17');
-    tg.setBackgroundColor?.('#0B0F17');
+    tg.setHeaderColor?.('#090D14');
+    tg.setBackgroundColor?.('#090D14');
   } catch {
-    // ignore outside Telegram environment
+    // ignore outside Telegram WebView
   }
+}
+
+export function openExternalLink(url: string): void {
+  const tg = getTg();
+  try {
+    if (tg?.openLink && isTelegramMiniApp()) {
+      tg.openLink(url);
+      return;
+    }
+  } catch {
+    // fallback below
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
 }
 
 export function triggerHaptic(kind: 'light' | 'success' | 'warning' = 'light'): void {
@@ -80,7 +93,7 @@ function cloudGetItem(key: string): Promise<string | null> {
     try {
       cs.getItem(key, (err, value) => {
         window.clearTimeout(timer);
-        if (err || typeof value !== 'string' || !value) resolve(null);
+        if (err || typeof value !== 'string') resolve(null);
         else resolve(value);
       });
     } catch {
@@ -108,7 +121,7 @@ function cloudSetItem(key: string, value: string): Promise<boolean> {
   });
 }
 
-export async function cloudSavePortfolio(jsonStr: string, updatedAt: number): Promise<boolean> {
+export async function cloudSaveState(jsonStr: string, updatedAt: number): Promise<boolean> {
   if (!hasTelegramCloudStorage()) return false;
   const chunks: string[] = [];
   for (let i = 0; i < jsonStr.length; i += CHUNK_SIZE) {
@@ -124,7 +137,7 @@ export async function cloudSavePortfolio(jsonStr: string, updatedAt: number): Pr
   return cloudSetItem(META_KEY, JSON.stringify({ chunks: chunks.length, updatedAt }));
 }
 
-export async function cloudLoadPortfolio(): Promise<{ jsonStr: string; updatedAt: number } | null> {
+export async function cloudLoadState(): Promise<{ jsonStr: string; updatedAt: number } | null> {
   if (!hasTelegramCloudStorage()) return null;
   const metaRaw = await cloudGetItem(META_KEY);
   if (!metaRaw) return null;
@@ -148,22 +161,13 @@ export async function cloudLoadPortfolio(): Promise<{ jsonStr: string; updatedAt
   }
 }
 
-export async function cloudSaveSettings(apiKey: string, model: string): Promise<boolean> {
+export async function cloudSaveMonoToken(token: string): Promise<boolean> {
   if (!hasTelegramCloudStorage()) return false;
-  return cloudSetItem(AI_CFG_KEY, JSON.stringify({ apiKey, model }));
+  return cloudSetItem(MONO_TOKEN_KEY, token.trim());
 }
 
-export async function cloudLoadSettings(): Promise<{ apiKey: string; model: string } | null> {
-  if (!hasTelegramCloudStorage()) return null;
-  const raw = await cloudGetItem(AI_CFG_KEY);
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    return {
-      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
-      model: typeof parsed.model === 'string' ? parsed.model : 'gemini-4-hydrogen',
-    };
-  } catch {
-    return null;
-  }
+export async function cloudLoadMonoToken(): Promise<string> {
+  if (!hasTelegramCloudStorage()) return '';
+  const val = await cloudGetItem(MONO_TOKEN_KEY);
+  return val ? val.trim() : '';
 }

@@ -1,16 +1,13 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #0B0F17;
-  --bg-surface: #111722;
-  --bg-inset: #0C111B;
-  --border-subtle: rgba(148, 163, 184, 0.14);
-  --text-primary: #F1F5F9;
-  --text-secondary: #94A3B8;
-  --accent-primary: #10B981;
-  --accent-info: #38BDF8;
-  --accent-warn: #F59E0B;
-  --accent-danger: #F43F5E;
+  --bg-canvas: #090d14;
+  --bg-surface: #111723;
+  --bg-elevated: #161e2e;
+  --border-subtle: rgba(148, 163, 184, 0.12);
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --accent-primary: #10b981;
 }
 
 @layer base {
@@ -29,34 +26,41 @@
   }
 }
 
-.fm-card {
+.wallet-card {
   background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+}
+
+.wallet-inset {
+  background-color: rgba(9, 13, 20, 0.72);
   border: 1px solid var(--border-subtle);
   border-radius: 12px;
 }
 
-.fm-inset {
-  background-color: var(--bg-inset);
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
+@keyframes sheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+.animate-sheet-up {
+  animation: sheetUp 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Custom dark scrollbar */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
   background: var(--bg-canvas);
 }
 ::-webkit-scrollbar-thumb {
-  background: #1F2937;
+  background: #1f2937;
   border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #374151;
 }
