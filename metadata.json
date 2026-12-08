@@ -1,0 +1,6 @@
+{
+  "name": "FinMon Portfolio & Wealth Tracker",
+  "description": "Специализированный веб-терминал личного финансового менеджмента (Wealth Management) для Monobank и портфеля государственных облигаций Украины (ОВДП).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
