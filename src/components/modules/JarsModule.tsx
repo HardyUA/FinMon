@@ -1,15 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Shield,
-  RefreshCw,
-  Zap,
   Plus,
   ArrowRightLeft,
   CreditCard,
+  Trash2,
   X,
+  Edit2,
+  Check,
 } from 'lucide-react';
-import { Installment, JarCluster, MonobankJar } from '../../types';
-import { formatUah, formatUsd } from '../../utils/finance';
+import { Currency, Installment, MonobankJar } from '../../types';
+import { formatCurrency, formatUah, fromUah, toUah } from '../../utils/finance';
 import { InstallmentsModule } from './InstallmentsModule';
 
 interface JarsModuleProps {
@@ -20,17 +20,31 @@ interface JarsModuleProps {
   blackCardBalance: number;
   whiteCardBalance: number;
   usdRate: number;
+  eurRate: number;
   initialSection?: 'accounts' | 'installments';
   onUpdateJarBalance: (id: string, newBalance: number) => void;
+  onUpdateJarGoal: (id: string, newGoal: number) => void;
+  onDeleteJar: (id: string) => void;
   onUpdateBlackCard: (val: number) => void;
   onUpdateWhiteCard: (val: number) => void;
-  onTransfer: (fromId: string, toId: string, amount: number) => void;
+  onTransfer: (fromId: string, toId: string, amountInSourceCurrency: number) => void;
   onAddJar: (jar: MonobankJar) => void;
-  onResetRevolvingCycle: (mode: 'empty' | 'fill') => void;
   onAddInstallment: (inst: Installment) => void;
   onDeleteInstallment: (id: string) => void;
   onPayInstallmentMonth: (id: string) => void;
 }
+
+const CURRENCY_BADGE: Record<Currency, string> = {
+  UAH: 'bg-emerald-500/15 text-emerald-400',
+  USD: 'bg-sky-500/15 text-sky-400',
+  EUR: 'bg-indigo-500/15 text-indigo-400',
+};
+
+const CURRENCY_SYMBOL: Record<Currency, string> = {
+  UAH: '₴',
+  USD: '$',
+  EUR: '€',
+};
 
 export const JarsModule: React.FC<JarsModuleProps> = ({
   jars,
@@ -40,60 +54,88 @@ export const JarsModule: React.FC<JarsModuleProps> = ({
   blackCardBalance,
   whiteCardBalance,
   usdRate,
+  eurRate,
   initialSection = 'accounts',
   onUpdateJarBalance,
+  onUpdateJarGoal,
+  onDeleteJar,
   onUpdateBlackCard,
   onUpdateWhiteCard,
   onTransfer,
   onAddJar,
-  onResetRevolvingCycle,
   onAddInstallment,
   onDeleteInstallment,
   onPayInstallmentMonth,
 }) => {
   const [section, setSection] = useState<'accounts' | 'installments'>(initialSection);
-  const [activeCluster, setActiveCluster] = useState<'all' | JarCluster>('all');
   const [transferModal, setTransferModal] = useState(false);
   const [transferFrom, setTransferFrom] = useState<string>('card_black');
-  const [transferTo, setTransferTo] = useState<string>('card_white');
+  const [transferTo, setTransferTo] = useState<string>('eur_buffer');
   const [transferAmount, setTransferAmount] = useState<number>(1000);
 
-  const [addJarModal, setAddJarModal] = useState(false);
+  const [addModal, setAddModal] = useState(false);
   const [newJarData, setNewJarData] = useState({
     name: '',
-    cluster: 'safety' as JarCluster,
-    goal: 5000,
+    currency: 'EUR' as Currency,
     balance: 0,
-    currency: 'UAH' as 'UAH' | 'USD',
-    description: '',
+    goal: 0,
   });
+
+  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
+  const [goalDraft, setGoalDraft] = useState<string>('0');
 
   useEffect(() => {
     setSection(initialSection);
   }, [initialSection]);
 
   useEffect(() => {
-    if (!transferModal && !addJarModal) return;
+    if (!transferModal && !addModal) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setTransferModal(false);
-        setAddJarModal(false);
+        setAddModal(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [transferModal, addJarModal]);
+  }, [transferModal, addModal]);
 
+  const rates = { usdRate, eurRate };
   const remainingDebt = installments.reduce((s, i) => s + i.monthlyPayment * i.remainingMonths, 0);
   const availableCredit = Math.max(0, creditLimit - remainingDebt);
 
-  const filteredJars =
-    activeCluster === 'all' ? jars : jars.filter((j) => j.cluster === activeCluster);
+  const sortedJars = useMemo(() => {
+    const priority = (j: MonobankJar) => {
+      if (j.currency === 'USD') return 0;
+      if (j.currency === 'EUR') return 1;
+      if (j.id === 'cushion') return 2;
+      return 3;
+    };
+    return [...jars].sort((a, b) => priority(a) - priority(b));
+  }, [jars]);
 
-  const handleQuickAdd = (jarId: string, delta: number) => {
-    const jar = jars.find((j) => j.id === jarId);
-    if (!jar) return;
-    onUpdateJarBalance(jarId, Math.max(0, Math.round((jar.balance + delta) * 100) / 100));
+  const getAccountCurrency = (id: string): Currency => {
+    if (id === 'card_black' || id === 'card_white') return 'UAH';
+    return jars.find((j) => j.id === id)?.currency || 'UAH';
+  };
+
+  const getAccountLabel = (id: string): string => {
+    if (id === 'card_black') return `Чёрная (${formatUah(blackCardBalance)})`;
+    if (id === 'card_white') return `Белая (${formatUah(whiteCardBalance)})`;
+    const jar = jars.find((j) => j.id === id);
+    if (!jar) return id;
+    return `${jar.name} (${formatCurrency(jar.balance, jar.currency)})`;
+  };
+
+  const fromCurrency = getAccountCurrency(transferFrom);
+  const toCurrency = getAccountCurrency(transferTo);
+  const transferPreviewTarget =
+    fromCurrency === toCurrency
+      ? transferAmount
+      : fromUah(toUah(transferAmount, fromCurrency, rates), toCurrency, rates);
+
+  const handleQuickAdd = (jar: MonobankJar, delta: number) => {
+    onUpdateJarBalance(jar.id, Math.max(0, Math.round((jar.balance + delta) * 100) / 100));
   };
 
   const handleExecuteTransfer = (e: React.FormEvent) => {
@@ -106,20 +148,32 @@ export const JarsModule: React.FC<JarsModuleProps> = ({
   const handleCreateJar = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newJarData.name.trim()) return;
+    const colorMap: Record<Currency, string> = {
+      UAH: '#10B981',
+      USD: '#38BDF8',
+      EUR: '#818CF8',
+    };
     const newJar: MonobankJar = {
       id: 'jar-' + Date.now(),
-      ...newJarData,
-      color: newJarData.currency === 'USD' ? '#38BDF8' : '#10B981',
+      name: newJarData.name.trim(),
+      cluster: newJarData.currency === 'UAH' ? 'safety' : 'sweep',
+      balance: Math.max(0, Number(newJarData.balance) || 0),
+      goal: Math.max(0, Number(newJarData.goal) || 0),
+      currency: newJarData.currency,
+      color: colorMap[newJarData.currency],
     };
     onAddJar(newJar);
-    setAddJarModal(false);
+    setNewJarData({ name: '', currency: 'EUR', balance: 0, goal: 0 });
+    setAddModal(false);
   };
+
+  const accountIds = ['card_black', 'card_white', ...sortedJars.map((j) => j.id)];
 
   return (
     <div className="space-y-4">
-      {/* Top Switcher: Accounts & Jars | Installments */}
-      <div className="fm-card p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="inline-flex p-0.5 bg-[#0C111B] border border-slate-800 rounded-lg self-start">
+      {/* Top Switcher & Global Account Actions */}
+      <div className="fm-card p-3 sm:p-4 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="inline-flex p-0.5 bg-[#0C111B] border border-slate-800 rounded-lg">
           <button
             type="button"
             onClick={() => setSection('accounts')}
@@ -127,7 +181,7 @@ export const JarsModule: React.FC<JarsModuleProps> = ({
               section === 'accounts' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
             }`}
           >
-            Карты и банки ({jars.length})
+            Карты и банки
           </button>
           <button
             type="button"
@@ -136,13 +190,38 @@ export const JarsModule: React.FC<JarsModuleProps> = ({
               section === 'installments' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
             }`}
           >
-            Рассрочки 0% ({installments.length})
+            Рассрочки ({installments.length})
           </button>
         </div>
 
-        <span className="text-xs font-mono text-slate-400">
-          На картах: <strong className="text-white">{formatUah(blackCardBalance + whiteCardBalance)}</strong>
-        </span>
+        {section === 'accounts' && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const defaultTarget =
+                  jars.find((j) => j.currency === 'EUR')?.id ||
+                  jars.find((j) => j.id === 'cushion')?.id ||
+                  'card_white';
+                setTransferFrom('card_black');
+                setTransferTo(defaultTarget);
+                setTransferModal(true);
+              }}
+              className="h-9 px-3 text-xs font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ArrowRightLeft className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Перевод</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddModal(true)}
+              className="h-9 px-3 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Счёт</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {section === 'installments' ? (
@@ -156,40 +235,36 @@ export const JarsModule: React.FC<JarsModuleProps> = ({
         />
       ) : (
         <>
-          {/* Cards Grid */}
+          {/* Cards Monobank */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {/* Black Card */}
-            <div className="fm-card p-4 sm:p-5 space-y-3.5">
-              <div className="flex items-start justify-between gap-2">
+            <div className="fm-card p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
                 <div>
-                  <span className="text-xs font-mono text-emerald-400">Основная · Кредитная</span>
+                  <span className="text-xs font-mono text-emerald-400">UAH · Основная</span>
                   <h3 className="text-base font-bold text-white mt-0.5">Чёрная карта</h3>
                 </div>
-                <CreditCard className="w-5 h-5 text-emerald-400 shrink-0" />
+                <CreditCard className="w-4 h-4 text-emerald-400 shrink-0" />
               </div>
 
-              <div className="pt-3 border-t border-slate-800/80 flex items-end justify-between gap-3">
-                <div>
-                  <span className="text-xs text-slate-400 block mb-1">Личные средства</span>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={blackCardBalance}
-                      onChange={(e) => onUpdateBlackCard(Math.max(0, parseFloat(e.target.value) || 0))}
-                      className="w-32 h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-2.5 text-base font-bold font-mono text-white focus:outline-none focus:border-emerald-500"
-                    />
-                    <span className="text-xs font-mono text-slate-400">₴</span>
-                  </div>
+              <div className="flex items-end justify-between gap-3 pt-2 border-t border-slate-800/70">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={blackCardBalance}
+                    onChange={(e) => onUpdateBlackCard(Math.max(0, parseFloat(e.target.value) || 0))}
+                    className="w-32 h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-2.5 text-base font-bold font-mono text-white focus:outline-none focus:border-emerald-500"
+                  />
+                  <span className="text-xs font-mono text-slate-400">₴</span>
                 </div>
-
                 <div className="text-right text-xs font-mono">
-                  <span className="text-slate-400 block">Лимит {formatUah(creditLimit)}</span>
-                  <span className="text-emerald-400">Доступно {formatUah(availableCredit)}</span>
+                  <span className="text-slate-500 block">Кредит. лимит</span>
+                  <span className="text-emerald-400">{formatUah(availableCredit)}</span>
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -200,13 +275,14 @@ export const JarsModule: React.FC<JarsModuleProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onUpdateBlackCard(Math.max(0, Math.round((blackCardBalance - 500) * 100) / 100))}
+                    onClick={() =>
+                      onUpdateBlackCard(Math.max(0, Math.round((blackCardBalance - 500) * 100) / 100))
+                    }
                     className="h-8 px-2.5 text-xs font-mono text-slate-300 bg-[#0C111B] hover:bg-slate-800 border border-slate-800 rounded-lg cursor-pointer"
                   >
-                    -500 ₴
+                    −500 ₴
                   </button>
                 </div>
-
                 <button
                   type="button"
                   onClick={() => {
@@ -214,7 +290,7 @@ export const JarsModule: React.FC<JarsModuleProps> = ({
                     setTransferTo('card_white');
                     setTransferModal(true);
                   }}
-                  className="h-8 flex items-center gap-1.5 px-3 text-xs font-semibold text-white bg-slate-800 hover:bg-slate-700 rounded-lg cursor-pointer"
+                  className="h-8 px-2.5 text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 rounded-lg inline-flex items-center gap-1 cursor-pointer"
                 >
                   <ArrowRightLeft className="w-3.5 h-3.5 text-emerald-400" />
                   <span>Перевод</span>
@@ -223,36 +299,30 @@ export const JarsModule: React.FC<JarsModuleProps> = ({
             </div>
 
             {/* White Card */}
-            <div className="fm-card p-4 sm:p-5 space-y-3.5">
-              <div className="flex items-start justify-between gap-2">
+            <div className="fm-card p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
                 <div>
-                  <span className="text-xs font-mono text-sky-400">Дебетовая · 0% комиссия</span>
+                  <span className="text-xs font-mono text-sky-400">UAH · Дебетовая</span>
                   <h3 className="text-base font-bold text-white mt-0.5">Белая карта</h3>
                 </div>
-                <CreditCard className="w-5 h-5 text-sky-400 shrink-0" />
+                <CreditCard className="w-4 h-4 text-sky-400 shrink-0" />
               </div>
 
-              <div className="pt-3 border-t border-slate-800/80 flex items-end justify-between gap-3">
-                <div>
-                  <span className="text-xs text-slate-400 block mb-1">Остаток</span>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={whiteCardBalance}
-                      onChange={(e) => onUpdateWhiteCard(Math.max(0, parseFloat(e.target.value) || 0))}
-                      className="w-32 h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-2.5 text-base font-bold font-mono text-white focus:outline-none focus:border-sky-500"
-                    />
-                    <span className="text-xs font-mono text-slate-400">₴</span>
-                  </div>
+              <div className="flex items-end justify-between gap-3 pt-2 border-t border-slate-800/70">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={whiteCardBalance}
+                    onChange={(e) => onUpdateWhiteCard(Math.max(0, parseFloat(e.target.value) || 0))}
+                    className="w-32 h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-2.5 text-base font-bold font-mono text-white focus:outline-none focus:border-sky-500"
+                  />
+                  <span className="text-xs font-mono text-slate-400">₴</span>
                 </div>
-
-                <div className="text-right text-xs font-mono text-slate-400">
-                  <span>Выплаты и резерв</span>
-                </div>
+                <span className="text-xs text-slate-500">Выплаты и резерв</span>
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -263,13 +333,14 @@ export const JarsModule: React.FC<JarsModuleProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onUpdateWhiteCard(Math.max(0, Math.round((whiteCardBalance - 500) * 100) / 100))}
+                    onClick={() =>
+                      onUpdateWhiteCard(Math.max(0, Math.round((whiteCardBalance - 500) * 100) / 100))
+                    }
                     className="h-8 px-2.5 text-xs font-mono text-slate-300 bg-[#0C111B] hover:bg-slate-800 border border-slate-800 rounded-lg cursor-pointer"
                   >
-                    -500 ₴
+                    −500 ₴
                   </button>
                 </div>
-
                 <button
                   type="button"
                   onClick={() => {
@@ -277,7 +348,7 @@ export const JarsModule: React.FC<JarsModuleProps> = ({
                     setTransferTo('card_black');
                     setTransferModal(true);
                   }}
-                  className="h-8 flex items-center gap-1.5 px-3 text-xs font-semibold text-white bg-slate-800 hover:bg-slate-700 rounded-lg cursor-pointer"
+                  className="h-8 px-2.5 text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 rounded-lg inline-flex items-center gap-1 cursor-pointer"
                 >
                   <ArrowRightLeft className="w-3.5 h-3.5 text-sky-400" />
                   <span>Перевод</span>
@@ -286,176 +357,154 @@ export const JarsModule: React.FC<JarsModuleProps> = ({
             </div>
           </div>
 
-          {/* Cluster Filter & Actions */}
-          <div className="fm-card p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-1 p-0.5 bg-[#0C111B] rounded-lg border border-slate-800 overflow-x-auto">
-              {([
-                { id: 'all', label: `Все (${jars.length})` },
-                { id: 'safety', label: 'Резерв' },
-                { id: 'revolving', label: 'Спринты' },
-                { id: 'sweep', label: 'Транзит' },
-              ] as const).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveCluster(tab.id)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                    activeCluster === tab.id ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-2 self-start sm:self-auto">
-              <button
-                type="button"
-                onClick={() => setTransferModal(true)}
-                className="h-9 flex items-center gap-1.5 px-3 text-xs font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-lg cursor-pointer"
-              >
-                <ArrowRightLeft className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Перевод</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setAddJarModal(true)}
-                className="h-9 flex items-center gap-1 px-3 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Банка</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Revolving Cycle Quick Controls */}
-          {(activeCluster === 'revolving' || activeCluster === 'all') && (
-            <div className="fm-card p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-xs">
-                <RefreshCw className="w-4 h-4 text-amber-400 shrink-0" />
-                <span className="text-slate-300">
-                  Револьверные спринты (Бензин, Spotify, Starlink)
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onResetRevolvingCycle('empty')}
-                  className="h-8 px-2.5 text-xs font-medium text-slate-300 bg-[#0C111B] hover:bg-slate-800 border border-slate-800 rounded-lg cursor-pointer"
-                >
-                  Обнулить
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onResetRevolvingCycle('fill')}
-                  className="h-8 px-2.5 text-xs font-semibold text-amber-950 bg-amber-400 hover:bg-amber-300 rounded-lg cursor-pointer"
-                >
-                  Наполнить до цели
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Jars Grid */}
+          {/* Multi-currency Accounts & Jars */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {filteredJars.map((jar) => {
-              const isUsd = jar.currency === 'USD';
-              const balanceInUah = isUsd ? jar.balance * usdRate : jar.balance;
-              const progress = jar.goal > 0 ? Math.min(100, (jar.balance / jar.goal) * 100) : 100;
-              const deficit = Math.max(0, jar.goal - jar.balance);
+            {sortedJars.map((jar) => {
+              const cur = jar.currency;
+              const isFx = cur === 'USD' || cur === 'EUR';
+              const balanceUah = toUah(jar.balance, cur, rates);
+              const hasGoal = jar.goal > 0;
+              const progress = hasGoal ? Math.min(100, (jar.balance / jar.goal) * 100) : 0;
+              const quickStepSmall = isFx ? 50 : 500;
+              const quickStepLarge = isFx ? 100 : 1000;
+              const sym = CURRENCY_SYMBOL[cur];
 
               return (
                 <div key={jar.id} className="fm-card p-4 flex flex-col justify-between gap-3">
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="text-xs font-mono text-slate-400 flex items-center gap-1">
-                          {jar.cluster === 'safety' && <Shield className="w-3 h-3 text-emerald-400" />}
-                          {jar.cluster === 'revolving' && <RefreshCw className="w-3 h-3 text-amber-400" />}
-                          {jar.cluster === 'sweep' && <Zap className="w-3 h-3 text-sky-400" />}
-                          <span>
-                            {jar.cluster === 'safety' ? 'Резерв' : jar.cluster === 'revolving' ? 'Спринт' : 'Транзит'}
-                          </span>
-                        </span>
-                        <h3 className="text-sm font-bold text-white mt-0.5">{jar.name}</h3>
-                      </div>
-                      <span className={`text-xs font-mono font-semibold px-2 py-0.5 rounded ${isUsd ? 'bg-sky-500/10 text-sky-400' : 'bg-emerald-500/10 text-emerald-400'}`}>
-                        {jar.currency}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span
+                        className={`inline-block text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded ${CURRENCY_BADGE[cur]}`}
+                      >
+                        {cur}
                       </span>
+                      <h3 className="text-sm font-bold text-white mt-1 truncate">{jar.name}</h3>
                     </div>
 
-                    <div className="mt-2.5">
-                      <div className="text-xl font-bold font-mono text-white">
-                        {isUsd ? formatUsd(jar.balance) : formatUah(jar.balance)}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingGoalId(jar.id);
+                          setGoalDraft(String(jar.goal || 0));
+                        }}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-slate-800 cursor-pointer"
+                        title="Изменить цель"
+                        aria-label={`Изменить цель для ${jar.name}`}
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteJar(jar.id)}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-950/30 cursor-pointer"
+                        title="Удалить счёт"
+                        aria-label={`Удалить ${jar.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={jar.balance}
+                          onChange={(e) =>
+                            onUpdateJarBalance(jar.id, Math.max(0, parseFloat(e.target.value) || 0))
+                          }
+                          className="w-28 h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-2.5 text-sm font-bold font-mono text-white focus:outline-none focus:border-emerald-500"
+                        />
+                        <span className="text-xs font-mono text-slate-400">{sym}</span>
                       </div>
-                      {isUsd && (
-                        <div className="text-xs font-mono text-slate-400">
-                          ≈ {formatUah(balanceInUah)}
-                        </div>
+
+                      {isFx && (
+                        <span className="text-xs font-mono text-slate-400 truncate">
+                          ~{formatUah(balanceUah)}
+                        </span>
                       )}
                     </div>
 
-                    {jar.goal > 0 && (
-                      <div className="mt-3 space-y-1">
-                        <div className="flex justify-between text-xs font-mono text-slate-400">
-                          <span>Цель {isUsd ? formatUsd(jar.goal) : formatUah(jar.goal)}</span>
-                          <span className={progress >= 100 ? 'text-emerald-400 font-semibold' : 'text-slate-300'}>
-                            {progress.toFixed(0)}%
-                          </span>
+                    {editingGoalId === jar.id ? (
+                      <div className="mt-2.5 flex items-center gap-1.5 text-xs">
+                        <span className="text-slate-400">Цель:</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step={isFx ? '50' : '500'}
+                          value={goalDraft}
+                          onChange={(e) => setGoalDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              onUpdateJarGoal(jar.id, Math.max(0, parseFloat(goalDraft) || 0));
+                              setEditingGoalId(null);
+                            }
+                            if (e.key === 'Escape') setEditingGoalId(null);
+                          }}
+                          autoFocus
+                          className="w-24 h-7 bg-[#0C111B] border border-emerald-500 rounded px-2 font-mono text-white focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateJarGoal(jar.id, Math.max(0, parseFloat(goalDraft) || 0));
+                            setEditingGoalId(null);
+                          }}
+                          className="h-7 px-2 rounded bg-emerald-600 text-white cursor-pointer"
+                          aria-label="Сохранить цель"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : hasGoal ? (
+                      <div className="mt-2.5 space-y-1">
+                        <div className="flex justify-between text-[11px] font-mono text-slate-400">
+                          <span>Цель {formatCurrency(jar.goal, cur)}</span>
+                          <span className="text-emerald-400">{progress.toFixed(0)}%</span>
                         </div>
-                        <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                        <div className="w-full h-1 bg-slate-800 rounded-full overflow-hidden">
                           <div
-                            className={`h-full transition-all duration-500 ${
-                              progress >= 100
-                                ? 'bg-emerald-400'
-                                : jar.cluster === 'revolving'
-                                ? 'bg-amber-400'
-                                : jar.cluster === 'sweep'
-                                ? 'bg-sky-400'
-                                : 'bg-emerald-500'
-                            }`}
-                            style={{ width: `${progress}%` }}
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{
+                              width: `${progress}%`,
+                              backgroundColor: jar.color || '#10B981',
+                            }}
                           />
                         </div>
-                        {deficit > 0 && (
-                          <div className="text-xs font-mono text-slate-400">
-                            Дефицит {isUsd ? formatUsd(deficit) : formatUah(deficit)}
-                          </div>
-                        )}
                       </div>
-                    )}
+                    ) : null}
                   </div>
 
-                  <div className="pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleQuickAdd(jar.id, isUsd ? 10 : 500)}
-                        className="h-8 px-2 text-xs font-mono text-slate-300 bg-[#0C111B] hover:bg-slate-800 border border-slate-800 rounded-lg cursor-pointer"
-                      >
-                        +{isUsd ? '$10' : '500'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleQuickAdd(jar.id, isUsd ? 25 : 1000)}
-                        className="h-8 px-2 text-xs font-mono text-slate-300 bg-[#0C111B] hover:bg-slate-800 border border-slate-800 rounded-lg cursor-pointer"
-                      >
-                        +{isUsd ? '$25' : '1k'}
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-1">
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={jar.balance}
-                        onChange={(e) => onUpdateJarBalance(jar.id, Math.max(0, parseFloat(e.target.value) || 0))}
-                        className="w-24 h-8 bg-[#0C111B] border border-slate-800 rounded-lg px-2 text-right font-mono text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
-                      />
-                      <span className="text-xs text-slate-400 font-mono">
-                        {isUsd ? '$' : '₴'}
-                      </span>
-                    </div>
+                  <div className="flex items-center gap-1.5 pt-2 border-t border-slate-800/70">
+                    <button
+                      type="button"
+                      onClick={() => handleQuickAdd(jar, quickStepSmall)}
+                      className="flex-1 h-8 text-xs font-mono text-slate-300 bg-[#0C111B] hover:bg-slate-800 border border-slate-800 rounded-lg cursor-pointer"
+                    >
+                      +{quickStepSmall} {sym}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleQuickAdd(jar, quickStepLarge)}
+                      className="flex-1 h-8 text-xs font-mono text-slate-300 bg-[#0C111B] hover:bg-slate-800 border border-slate-800 rounded-lg cursor-pointer"
+                    >
+                      +{quickStepLarge} {sym}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTransferFrom('card_black');
+                        setTransferTo(jar.id);
+                        setTransferModal(true);
+                      }}
+                      className="h-8 px-2.5 text-xs text-slate-400 hover:text-emerald-400 bg-[#0C111B] border border-slate-800 rounded-lg cursor-pointer"
+                      title="Перевести сюда"
+                    >
+                      <ArrowRightLeft className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               );
@@ -464,10 +513,10 @@ export const JarsModule: React.FC<JarsModuleProps> = ({
         </>
       )}
 
-      {/* Transfer Modal */}
+      {/* Multi-currency Transfer Modal */}
       {transferModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
           onClick={() => setTransferModal(false)}
           role="dialog"
           aria-modal="true"
@@ -476,64 +525,71 @@ export const JarsModule: React.FC<JarsModuleProps> = ({
           <form
             onSubmit={handleExecuteTransfer}
             onClick={(e) => e.stopPropagation()}
-            className="fm-card max-w-md w-full p-5 shadow-2xl space-y-3 text-xs"
+            className="fm-card w-full sm:max-w-md rounded-t-2xl sm:rounded-xl p-5 shadow-2xl space-y-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5"
           >
-            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-              <h3 className="text-sm font-bold text-white">Перевод средств</h3>
-              <button type="button" onClick={() => setTransferModal(false)} className="p-1 text-slate-400 hover:text-white cursor-pointer">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">Перевод между счетами</h3>
+              <button
+                type="button"
+                onClick={() => setTransferModal(false)}
+                className="p-1.5 text-slate-400 hover:text-white rounded-lg cursor-pointer"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div>
-              <label className="text-slate-400 block mb-1">Откуда</label>
-              <select
-                value={transferFrom}
-                onChange={(e) => setTransferFrom(e.target.value)}
-                className="w-full h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white"
-              >
-                <option value="card_black">Чёрная карта ({formatUah(blackCardBalance)})</option>
-                <option value="card_white">Белая карта ({formatUah(whiteCardBalance)})</option>
-                {jars.map((j) => (
-                  <option key={j.id} value={j.id}>
-                    {j.name} ({j.currency === 'USD' ? formatUsd(j.balance) : formatUah(j.balance)})
-                  </option>
-                ))}
-              </select>
-            </div>
+            <div className="space-y-3 text-xs">
+              <label className="block">
+                <span className="text-slate-400 block mb-1">Откуда</span>
+                <select
+                  value={transferFrom}
+                  onChange={(e) => setTransferFrom(e.target.value)}
+                  className="w-full h-10 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white focus:outline-none focus:border-emerald-500"
+                >
+                  {accountIds.map((id) => (
+                    <option key={id} value={id}>
+                      {getAccountLabel(id)}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-            <div>
-              <label className="text-slate-400 block mb-1">Куда</label>
-              <select
-                value={transferTo}
-                onChange={(e) => setTransferTo(e.target.value)}
-                className="w-full h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white"
-              >
-                <option value="card_black">Чёрная карта ({formatUah(blackCardBalance)})</option>
-                <option value="card_white">Белая карта ({formatUah(whiteCardBalance)})</option>
-                {jars.map((j) => (
-                  <option key={j.id} value={j.id}>
-                    {j.name} ({j.currency})
-                  </option>
-                ))}
-              </select>
-            </div>
+              <label className="block">
+                <span className="text-slate-400 block mb-1">Куда</span>
+                <select
+                  value={transferTo}
+                  onChange={(e) => setTransferTo(e.target.value)}
+                  className="w-full h-10 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white focus:outline-none focus:border-emerald-500"
+                >
+                  {accountIds.map((id) => (
+                    <option key={id} value={id}>
+                      {getAccountLabel(id)}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-            <div>
-              <label className="text-slate-400 block mb-1">Сумма (₴)</label>
-              <input
-                type="number"
-                step="10"
-                min="1"
-                required
-                value={transferAmount}
-                onChange={(e) => setTransferAmount(parseFloat(e.target.value) || 0)}
-                className="w-full h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white font-mono"
-              />
-              {jars.find((j) => j.id === transferTo)?.currency === 'USD' && (
-                <p className="text-xs text-sky-400 font-mono mt-1">
-                  Зачислится: ~{formatUsd(transferAmount / usdRate)}
-                </p>
+              <label className="block">
+                <span className="text-slate-400 block mb-1">
+                  Сумма списания ({fromCurrency} {CURRENCY_SYMBOL[fromCurrency]})
+                </span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  value={transferAmount}
+                  onChange={(e) => setTransferAmount(Math.max(0, parseFloat(e.target.value) || 0))}
+                  className="w-full h-10 bg-[#0C111B] border border-slate-800 rounded-lg px-3 font-mono text-sm text-white focus:outline-none focus:border-emerald-500"
+                />
+              </label>
+
+              {fromCurrency !== toCurrency && transferAmount > 0 && (
+                <div className="fm-inset p-2.5 font-mono text-xs text-slate-300 flex items-center justify-between">
+                  <span>Зачисление по курсу:</span>
+                  <strong className="text-emerald-400">
+                    +{formatCurrency(transferPreviewTarget, toCurrency)}
+                  </strong>
+                </div>
               )}
             </div>
 
@@ -541,13 +597,14 @@ export const JarsModule: React.FC<JarsModuleProps> = ({
               <button
                 type="button"
                 onClick={() => setTransferModal(false)}
-                className="h-9 px-3.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium cursor-pointer"
+                className="h-10 px-4 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 cursor-pointer"
               >
                 Отмена
               </button>
               <button
                 type="submit"
-                className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
+                disabled={transferAmount <= 0 || transferFrom === transferTo}
+                className="h-10 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer disabled:opacity-40"
               >
                 Перевести
               </button>
@@ -556,97 +613,112 @@ export const JarsModule: React.FC<JarsModuleProps> = ({
         </div>
       )}
 
-      {/* Add Jar Modal */}
-      {addJarModal && (
+      {/* Add Account / Jar Modal */}
+      {addModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setAddJarModal(false)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          onClick={() => setAddModal(false)}
           role="dialog"
           aria-modal="true"
-          aria-label="Новая банка"
+          aria-label="Добавить счёт или банку"
         >
           <form
             onSubmit={handleCreateJar}
             onClick={(e) => e.stopPropagation()}
-            className="fm-card max-w-md w-full p-5 shadow-2xl space-y-3 text-xs"
+            className="fm-card w-full sm:max-w-md rounded-t-2xl sm:rounded-xl p-5 shadow-2xl space-y-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5"
           >
-            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-              <h3 className="text-sm font-bold text-white">Новая банка</h3>
-              <button type="button" onClick={() => setAddJarModal(false)} className="p-1 text-slate-400 hover:text-white cursor-pointer">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">Новый счёт или банка</h3>
+              <button
+                type="button"
+                onClick={() => setAddModal(false)}
+                className="p-1.5 text-slate-400 hover:text-white rounded-lg cursor-pointer"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div>
-              <label className="text-slate-400 block mb-1">Название</label>
-              <input
-                type="text"
-                required
-                placeholder="например: Резерв"
-                value={newJarData.name}
-                onChange={(e) => setNewJarData({ ...newJarData, name: e.target.value })}
-                className="w-full h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-slate-400 block mb-1">Кластер</label>
-                <select
-                  value={newJarData.cluster}
-                  onChange={(e) => setNewJarData({ ...newJarData, cluster: e.target.value as JarCluster })}
-                  className="w-full h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white"
-                >
-                  <option value="safety">Резерв</option>
-                  <option value="revolving">Спринт</option>
-                  <option value="sweep">Транзит</option>
-                </select>
-              </div>
-              <div>
-                <label className="text-slate-400 block mb-1">Валюта</label>
-                <select
-                  value={newJarData.currency}
-                  onChange={(e) => setNewJarData({ ...newJarData, currency: e.target.value as 'UAH' | 'USD' })}
-                  className="w-full h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white"
-                >
-                  <option value="UAH">UAH</option>
-                  <option value="USD">USD</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-slate-400 block mb-1">Цель</label>
+            <div className="space-y-3 text-xs">
+              <label className="block">
+                <span className="text-slate-400 block mb-1">Название</span>
                 <input
-                  type="number"
-                  value={newJarData.goal}
-                  onChange={(e) => setNewJarData({ ...newJarData, goal: parseFloat(e.target.value) || 0 })}
-                  className="w-full h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white font-mono"
+                  type="text"
+                  required
+                  placeholder="Например: Евро счёт, Отпуск, Подушка"
+                  value={newJarData.name}
+                  onChange={(e) => setNewJarData({ ...newJarData, name: e.target.value })}
+                  className="w-full h-10 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white focus:outline-none focus:border-emerald-500"
                 />
-              </div>
+              </label>
+
               <div>
-                <label className="text-slate-400 block mb-1">Старт</label>
-                <input
-                  type="number"
-                  value={newJarData.balance}
-                  onChange={(e) => setNewJarData({ ...newJarData, balance: parseFloat(e.target.value) || 0 })}
-                  className="w-full h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white font-mono"
-                />
+                <span className="text-slate-400 block mb-1">Валюта</span>
+                <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#0C111B] border border-slate-800 rounded-lg">
+                  {([
+                    { id: 'UAH', label: 'UAH ₴' },
+                    { id: 'USD', label: 'USD $' },
+                    { id: 'EUR', label: 'EUR €' },
+                  ] as const).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setNewJarData({ ...newJarData, currency: opt.id })}
+                      className={`h-8 rounded-md font-mono font-semibold cursor-pointer ${
+                        newJarData.currency === opt.id
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="text-slate-400 block mb-1">
+                    Баланс ({CURRENCY_SYMBOL[newJarData.currency]})
+                  </span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={newJarData.balance}
+                    onChange={(e) =>
+                      setNewJarData({ ...newJarData, balance: parseFloat(e.target.value) || 0 })
+                    }
+                    className="w-full h-10 bg-[#0C111B] border border-slate-800 rounded-lg px-3 font-mono text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="text-slate-400 block mb-1">Цель (0 = без цели)</span>
+                  <input
+                    type="number"
+                    step="10"
+                    min="0"
+                    value={newJarData.goal}
+                    onChange={(e) =>
+                      setNewJarData({ ...newJarData, goal: parseFloat(e.target.value) || 0 })
+                    }
+                    className="w-full h-10 bg-[#0C111B] border border-slate-800 rounded-lg px-3 font-mono text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </label>
               </div>
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setAddJarModal(false)}
-                className="h-9 px-3.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium cursor-pointer"
+                onClick={() => setAddModal(false)}
+                className="h-10 px-4 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 cursor-pointer"
               >
                 Отмена
               </button>
               <button
                 type="submit"
-                className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
+                className="h-10 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer"
               >
                 Создать
               </button>

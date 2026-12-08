@@ -10,9 +10,9 @@ interface MobileBottomNavProps {
 
 const TABS: Array<{ id: CoreTabId; label: string; icon: React.ReactNode }> = [
   { id: 'overview', label: 'Капитал', icon: <LayoutDashboard className="w-5 h-5" /> },
+  { id: 'jars', label: 'Счета', icon: <PiggyBank className="w-5 h-5" /> },
   { id: 'ovdp', label: 'ОВДП', icon: <Landmark className="w-5 h-5" /> },
-  { id: 'jars', label: 'Моно', icon: <PiggyBank className="w-5 h-5" /> },
-  { id: 'advisor', label: 'Стратегия', icon: <Bot className="w-5 h-5" /> },
+  { id: 'advisor', label: 'План', icon: <Bot className="w-5 h-5" /> },
 ];
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ activeTab, onSelectTab }) => {

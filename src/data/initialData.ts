@@ -3,6 +3,7 @@ import { OvdpBond, MonobankJar, Installment, JoyPurchase, WishlistItem, CashFlow
 export const INITIAL_BLACK_CARD_BALANCE = 295.24;
 export const INITIAL_WHITE_CARD_BALANCE = 29550.0; // Monobank White debit card (чистые личные средства без кредитного лимита)
 export const INITIAL_USD_RATE = 45.25; // Real Monobank exchange rate (23 115.06 ₴ / 510.83 $)
+export const INITIAL_EUR_RATE = 49.20; // Monobank EUR/UAH fallback rate
 export const INITIAL_BURN_RATE = 15000.0; // monthly expenses for runway
 export const INITIAL_INFLATION_RATE = 9.0; // NBU inflation estimate 9%
 
@@ -176,18 +177,6 @@ export const INITIAL_JARS: MonobankJar[] = [
     description: 'Критическая связь Starlink. Профинансировано на 100% (1 500 ₴ / 1 500 ₴).',
     monthlyTarget: 1500.0,
   },
-  // Кластер 3: ⚡ Инвестиционный транзит (Sweep)
-  {
-    id: 'capital_transit',
-    name: 'Капитал и инвестиции',
-    cluster: 'sweep',
-    balance: 0.0,
-    goal: 10000.0,
-    currency: 'UAH',
-    color: '#3B82F6',
-    description: 'Транзитный шлюз для сбора кэша (весь свободный кэш направлен в ценные бумаги ОВДП).',
-    monthlyTarget: 5000.0,
-  },
   {
     id: 'usd_buffer',
     name: 'Доллары',
@@ -198,6 +187,16 @@ export const INITIAL_JARS: MonobankJar[] = [
     color: '#059669',
     description: 'Твердая валюта. Накоплено $510.83 (23 115.06 ₴ по курсу 45.25). Цель: $1,000.',
     monthlyTarget: 100.0,
+  },
+  {
+    id: 'eur_buffer',
+    name: 'Евро',
+    cluster: 'sweep',
+    balance: 0.0,
+    goal: 1000.0,
+    currency: 'EUR',
+    color: '#818CF8',
+    description: 'Валютный резерв в евро (€).',
   },
   {
     id: 'leisure',

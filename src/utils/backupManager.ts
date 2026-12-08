@@ -6,6 +6,7 @@ import {
   SnapshotTrigger,
   ImportValidationResult,
 } from '../types/backup';
+import { toUah } from './finance';
 
 export const RECOVERY_SNAPSHOTS_STORAGE_KEY = 'finmon_recovery_snapshots';
 const MAX_SNAPSHOTS = 25;
@@ -103,17 +104,24 @@ export function buildBackupPackage(
   stats: {
     netWorthUah: number;
     netWorthUsd: number;
+    netWorthEur?: number;
     cushionBalance: number;
   }
 ): FinmonBackupFile {
-  const totalBondsInvested = data.bonds.reduce((acc, b) => acc + (b.totalInvested || 0), 0);
+  const eurRate = data.eurRate && data.eurRate > 0 ? data.eurRate : 49.2;
+  const rates = { usdRate: data.usdRate || 45.25, eurRate };
+  const totalBondsInvested = data.bonds.reduce(
+    (acc, b) => acc + toUah(Number(b.totalInvested) || 0, b.currency, rates),
+    0
+  );
 
   const summary: FinmonBackupSummary = {
     exportedAt: new Date().toISOString(),
-    appName: 'FinMon Wealth Management Terminal',
+    appName: 'FinMon',
     appVersion: APP_VERSION,
     netWorthUah: Math.round(stats.netWorthUah * 100) / 100,
     netWorthUsd: Math.round(stats.netWorthUsd * 100) / 100,
+    netWorthEur: Math.round((stats.netWorthEur ?? stats.netWorthUah / eurRate) * 100) / 100,
     blackCardBalance: data.blackCardBalance,
     whiteCardBalance: data.whiteCardBalance,
     cushionBalance: stats.cushionBalance,
@@ -176,53 +184,68 @@ export function generateStatisticsCsv(
   stats: {
     netWorthUah: number;
     netWorthUsd: number;
+    netWorthEur?: number;
     cushionBalance: number;
   }
 ): string {
+  const eurRate = data.eurRate && data.eurRate > 0 ? data.eurRate : 49.2;
+  const eurVal = stats.netWorthEur ?? (eurRate > 0 ? stats.netWorthUah / eurRate : 0);
   const date = new Date().toLocaleString('uk-UA');
   const lines: string[] = [];
 
-  lines.push('ФИНАНСОВЫЙ ОТЧЕТ FINMON TERMINAL');
+  lines.push('ФИНАНСОВЫЙ ОТЧЕТ FINMON');
   lines.push(`Дата экспорта;${date}`);
   lines.push(`Версия;${APP_VERSION}`);
-  lines.push(`Стратегия;${data.portfolioStrategy}`);
   lines.push(`Курс USD/UAH;${data.usdRate.toFixed(2)} ₴`);
+  lines.push(`Курс EUR/UAH;${eurRate.toFixed(2)} ₴`);
   lines.push('');
 
   // 1. Сводка активов
   lines.push('СВОДКА КАПИТАЛА (NET WORTH)');
-  lines.push('Показатель;Значение UAH;Значение USD');
-  lines.push(`Общий капитал (Net Worth);${stats.netWorthUah.toFixed(2)};${stats.netWorthUsd.toFixed(2)}`);
-  lines.push(`Черная карта Monobank;${data.blackCardBalance.toFixed(2)};${(data.blackCardBalance / data.usdRate).toFixed(2)}`);
-  lines.push(`Белая карта Monobank;${data.whiteCardBalance.toFixed(2)};${(data.whiteCardBalance / data.usdRate).toFixed(2)}`);
-  lines.push(`Подушка безопасности (Cushion);${stats.cushionBalance.toFixed(2)};${(stats.cushionBalance / data.usdRate).toFixed(2)}`);
-  lines.push(`Ежемесячные расходы (Burn Rate);${data.burnRate.toFixed(2)};${(data.burnRate / data.usdRate).toFixed(2)}`);
+  lines.push('Показатель;Значение UAH;Значение USD;Значение EUR');
+  lines.push(
+    `Общий капитал;${stats.netWorthUah.toFixed(2)};${stats.netWorthUsd.toFixed(2)};${eurVal.toFixed(2)}`
+  );
+  lines.push(
+    `Черная карта Monobank;${data.blackCardBalance.toFixed(2)};${(data.blackCardBalance / data.usdRate).toFixed(2)};${(data.blackCardBalance / eurRate).toFixed(2)}`
+  );
+  lines.push(
+    `Белая карта Monobank;${data.whiteCardBalance.toFixed(2)};${(data.whiteCardBalance / data.usdRate).toFixed(2)};${(data.whiteCardBalance / eurRate).toFixed(2)}`
+  );
+  lines.push(
+    `Подушка безопасности;${stats.cushionBalance.toFixed(2)};${(stats.cushionBalance / data.usdRate).toFixed(2)};${(stats.cushionBalance / eurRate).toFixed(2)}`
+  );
+  lines.push(
+    `Расходы в месяц;${data.burnRate.toFixed(2)};${(data.burnRate / data.usdRate).toFixed(2)};${(data.burnRate / eurRate).toFixed(2)}`
+  );
   lines.push('');
 
   // 2. Портфель ОВДП
-  lines.push('ПОРТФЕЛЬ ВОЕННЫХ И ГОСУДАРСТВЕННЫХ ОВДП (0% НАЛОГ)');
-  lines.push('Код;Название;Штук;Вложено UAH;Номинал UAH;Ставка %;Купон UAH;Выплата;Погашение');
+  lines.push('ПОРТФЕЛЬ ОВДП');
+  lines.push('Код;Валюта;Штук;Вложено;Номинал;Ставка %;Купон;Выплата;Погашение');
   data.bonds.forEach((b) => {
     lines.push(
-      `"${b.code}";"${b.name}";${b.units};${b.totalInvested.toFixed(2)};${b.nominalValue.toFixed(2)};${b.nominalRate}%;${b.couponPayment.toFixed(2)};${b.nextPaymentDate};${b.maturityDate}`
+      `"${b.code}";"${b.currency || 'UAH'}";${b.units};${b.totalInvested.toFixed(2)};${b.nominalValue.toFixed(2)};${b.nominalRate}%;${b.couponPayment.toFixed(2)};${b.nextPaymentDate};${b.maturityDate}`
     );
   });
   lines.push('');
 
-  // 3. Банки Monobank
-  lines.push('НАКОПИТЕЛЬНЫЕ БАНКИ MONOBANK');
-  lines.push('Название;Кластер;Валюта;Баланс;Цель;Прогресс %');
+  // 3. Счета и банки Monobank
+  lines.push('СЧЕТА И БАНКИ MONOBANK');
+  lines.push('Название;Валюта;Баланс;Цель;Прогресс %');
   data.jars.forEach((j) => {
-    const prog = j.goal > 0 ? ((j.balance / j.goal) * 100).toFixed(1) : '100';
-    lines.push(`"${j.name}";"${j.cluster}";"${j.currency}";${j.balance.toFixed(2)};${j.goal.toFixed(2)};${prog}%`);
+    const prog = j.goal > 0 ? ((j.balance / j.goal) * 100).toFixed(1) + '%' : '—';
+    lines.push(`"${j.name}";"${j.currency}";${j.balance.toFixed(2)};${j.goal.toFixed(2)};${prog}`);
   });
   lines.push('');
 
   // 4. Рассрочки
-  lines.push('АКТИВНЫЕ РАССРОЧКИ');
+  lines.push('РАССРОЧКИ');
   lines.push('Магазин;Платеж в месяц UAH;Осталось месяцев;Всего месяцев;Общая сумма UAH');
   data.installments.forEach((i) => {
-    lines.push(`"${i.merchant}";${i.monthlyPayment.toFixed(2)};${i.remainingMonths};${i.totalMonths};${i.totalAmount.toFixed(2)}`);
+    lines.push(
+      `"${i.merchant}";${i.monthlyPayment.toFixed(2)};${i.remainingMonths};${i.totalMonths};${i.totalAmount.toFixed(2)}`
+    );
   });
 
   return lines.join('\r\n');
@@ -269,7 +292,8 @@ export function validateAndParseBackupJson(jsonString: string): ImportValidation
     // Sanitize numerical fields
     const blackCard = typeof dataPayload.blackCardBalance === 'number' ? dataPayload.blackCardBalance : 0;
     const whiteCard = typeof dataPayload.whiteCardBalance === 'number' ? dataPayload.whiteCardBalance : 0;
-    const usdRate = typeof dataPayload.usdRate === 'number' && dataPayload.usdRate > 0 ? dataPayload.usdRate : 42.5;
+    const usdRate = typeof dataPayload.usdRate === 'number' && dataPayload.usdRate > 0 ? dataPayload.usdRate : 45.25;
+    const eurRate = typeof dataPayload.eurRate === 'number' && dataPayload.eurRate > 0 ? dataPayload.eurRate : 49.2;
     const burnRate = typeof dataPayload.burnRate === 'number' && dataPayload.burnRate > 0 ? dataPayload.burnRate : 15000;
     const inflationRate = typeof dataPayload.inflationRate === 'number' ? dataPayload.inflationRate : 9.0;
     const bonusAmount = typeof dataPayload.bonusAmount === 'number' ? dataPayload.bonusAmount : 45000;
@@ -277,12 +301,16 @@ export function validateAndParseBackupJson(jsonString: string): ImportValidation
       ? dataPayload.portfolioStrategy
       : 'balanced';
 
+    const rates = { usdRate, eurRate };
     // Calculate approximate net worth from file data
-    const bondsInvested = dataPayload.bonds.reduce((acc, b) => acc + (Number(b.totalInvested) || 0), 0);
-    const jarsTotalUah = dataPayload.jars.reduce((acc, j) => {
-      const bal = Number(j.balance) || 0;
-      return acc + (j.currency === 'USD' ? bal * usdRate : bal);
-    }, 0);
+    const bondsInvested = dataPayload.bonds.reduce(
+      (acc, b) => acc + toUah(Number(b.totalInvested) || 0, b.currency, rates),
+      0
+    );
+    const jarsTotalUah = dataPayload.jars.reduce(
+      (acc, j) => acc + toUah(Number(j.balance) || 0, j.currency, rates),
+      0
+    );
     const calculatedNwUah = bondsInvested + jarsTotalUah + blackCard + whiteCard;
     const calculatedNwUsd = calculatedNwUah / usdRate;
 
@@ -290,6 +318,7 @@ export function validateAndParseBackupJson(jsonString: string): ImportValidation
       blackCardBalance: blackCard,
       whiteCardBalance: whiteCard,
       usdRate,
+      eurRate,
       burnRate,
       inflationRate,
       portfolioStrategy: strategy,
@@ -301,6 +330,7 @@ export function validateAndParseBackupJson(jsonString: string): ImportValidation
       joyPurchases: Array.isArray(dataPayload.joyPurchases) ? dataPayload.joyPurchases : [],
       wishlistItems: Array.isArray(dataPayload.wishlistItems) ? dataPayload.wishlistItems : [],
       monthlySnapshots: Array.isArray(dataPayload.monthlySnapshots) ? dataPayload.monthlySnapshots : undefined,
+      creditLimit: typeof dataPayload.creditLimit === 'number' ? dataPayload.creditLimit : undefined,
     };
 
     const finalFile: FinmonBackupFile = {

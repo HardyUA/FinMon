@@ -9,12 +9,13 @@ export type SubCatalogId =
   | 'runway'
   | 'analytics';
 
-export type Currency = 'UAH' | 'USD';
+export type Currency = 'UAH' | 'USD' | 'EUR';
 
 export interface OvdpBond {
   id: string;
   code: string; // e.g. "239081"
   name: string; // e.g. "Військові ОВДП UA4000239081"
+  currency?: Currency; // defaults to 'UAH'
   units: number; // e.g. 42
   totalInvested: number; // e.g. 44983.42
   nominalValue: number; // usually 1000 per unit, total e.g. 42000
@@ -95,6 +96,7 @@ export interface NetWorthSnapshot {
   date?: string; // "2026-05-01" (start of month)
   netWorthUah: number;
   netWorthUsd: number;
+  netWorthEur?: number;
   ovdpInvested: number;
   jarsTotal: number;
   cashUah: number;

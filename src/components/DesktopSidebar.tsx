@@ -28,6 +28,13 @@ export const CORE_NAV_ITEMS: NavItemDef[] = [
     icon: <LayoutDashboard className="w-4 h-4 shrink-0" />,
   },
   {
+    id: 'jars',
+    label: 'Счета',
+    shortLabel: 'Счета',
+    description: 'Карты, банки, $ и €',
+    icon: <PiggyBank className="w-4 h-4 shrink-0" />,
+  },
+  {
     id: 'ovdp',
     label: 'ОВДП',
     shortLabel: 'ОВДП',
@@ -35,17 +42,10 @@ export const CORE_NAV_ITEMS: NavItemDef[] = [
     icon: <Landmark className="w-4 h-4 shrink-0" />,
   },
   {
-    id: 'jars',
-    label: 'Моно',
-    shortLabel: 'Моно',
-    description: 'Карты, банки, 0%',
-    icon: <PiggyBank className="w-4 h-4 shrink-0" />,
-  },
-  {
     id: 'advisor',
-    label: 'Стратегия',
-    shortLabel: 'Стратегия',
-    description: 'ИИ, каскад и DRIP',
+    label: 'План',
+    shortLabel: 'План',
+    description: 'Доход, цель и ИИ',
     icon: <Bot className="w-4 h-4 shrink-0" />,
   },
 ];

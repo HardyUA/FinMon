@@ -27,6 +27,7 @@ interface ScreenshotScanModalProps {
   currentContext: {
     cushionBalance: number;
     usdBalance: number;
+    eurBalance?: number;
     blackCardBalance: number;
     whiteCardBalance?: number;
     leisureBalance: number;

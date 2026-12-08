@@ -1,8 +1,6 @@
 import {
-  AiFinancialTip,
   FinancialMutation,
   GroundingSource,
-  MarketPulseData,
   ThinkingDepth,
 } from '../types';
 import { extractNaturalLanguageMutations } from '../utils/finance';
@@ -10,8 +8,6 @@ import { cloudLoadSettings, cloudSaveSettings } from './telegram';
 
 const API_KEY_STORAGE = 'finmon_gemini_api_key';
 const MODEL_STORAGE = 'finmon_gemini_model';
-const MARKET_PULSE_CACHE_KEY = 'finmon_market_pulse_v1';
-const MARKET_PULSE_TTL_MS = 10 * 60 * 1000;
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
 
@@ -113,22 +109,22 @@ function buildAdvisorSystemInstruction(portfolioData: any): string {
     ? portfolioData.jars.map((j: any) => `${j.name} (${j.id}): ${j.balance} ${j.currency}`).join(', ')
     : 'нет данных';
 
-  return `Ты — FinMon Wealth Consilium: персональный финансовый аналитик по управлению капиталом в Украине (Monobank, ОВДП 0% налога, подушка безопасности, валютный щит, рассрочки 0%).
+  return `Ты — FinMon: персональный финансовый ассистент (Monobank UAH/USD/EUR, ОВДП 0% налога, подушка безопасности, рассрочки 0%).
 
 КОНТЕКСТ ПОРТФЕЛЯ ПОЛЬЗОВАТЕЛЯ:
-- Чистый капитал (Net Worth): ${Number(portfolioData?.netWorthUah || 0).toLocaleString('uk-UA')} ₴ ($${Number(portfolioData?.netWorthUsd || 0).toLocaleString('en-US')})
-- ОВДП: ${portfolioData?.ovdpCount || 0} шт. на ${Number(portfolioData?.ovdpTotalInvested || 0).toLocaleString('uk-UA')} ₴, средняя ставка ${portfolioData?.weightedOvdpRate || 16.32}%, купоны ${Number(portfolioData?.ovdpAnnualCoupon || 0).toLocaleString('uk-UA')} ₴/год (${Number(portfolioData?.ovdpMonthlyCoupon || 0).toLocaleString('uk-UA')} ₴/мес, 0% НДФЛ и 0% ВЗ).
+- Чистый капитал: ${Number(portfolioData?.netWorthUah || 0).toLocaleString('uk-UA')} ₴ ($${Number(portfolioData?.netWorthUsd || 0).toLocaleString('en-US')} / €${Number(portfolioData?.netWorthEur || 0).toLocaleString('en-US')})
+- ОВДП: ${portfolioData?.ovdpCount || 0} шт. на ${Number(portfolioData?.ovdpTotalInvested || 0).toLocaleString('uk-UA')} ₴, средняя ставка ${portfolioData?.weightedOvdpRate || 16.32}%, купоны ${Number(portfolioData?.ovdpAnnualCoupon || 0).toLocaleString('uk-UA')} ₴/год (${Number(portfolioData?.ovdpMonthlyCoupon || 0).toLocaleString('uk-UA')} ₴/мес, 0% налога).
 - Подушка безопасности: ${Number(portfolioData?.cushionBalance || 0).toLocaleString('uk-UA')} ₴ из цели ${Number(portfolioData?.cushionGoal || 50000).toLocaleString('uk-UA')} ₴.
-- Валюта USD: $${portfolioData?.usdBalance || 0} (курс ${portfolioData?.usdRate || 45.25} ₴/$, доля ~${portfolioData?.usdSharePercent || 0}%, цель $1 000 для валютных ОВДП).
+- Валюта USD: $${Number(portfolioData?.usdBalance || 0).toFixed(2)} (курс ${Number(portfolioData?.usdRate || 45.25).toFixed(2)} ₴/$).
+- Валюта EUR: €${Number(portfolioData?.eurBalance || 0).toFixed(2)} (курс ${Number(portfolioData?.eurRate || 49.20).toFixed(2)} ₴/€).
 - Чёрная карта: ${Number(portfolioData?.blackCardBalance || 0).toLocaleString('uk-UA')} ₴ · Белая карта: ${Number(portfolioData?.whiteCardBalance || 0).toLocaleString('uk-UA')} ₴.
-- Банки: ${jarsList}.
-- Рассрочки Monobank (0.00001%): ${Number(portfolioData?.activeInstallmentsMonthly || 0).toLocaleString('uk-UA')} ₴/мес.
-- Месячные расходы (Burn Rate): ${Number(portfolioData?.burnRate || 15000).toLocaleString('uk-UA')} ₴/мес.
-- Активная стратегия: ${portfolioData?.strategy || 'balanced'}.
+- Счета и банки: ${jarsList}.
+- Рассрочки Monobank: ${Number(portfolioData?.activeInstallmentsMonthly || 0).toLocaleString('uk-UA')} ₴/мес.
+- Месячные расходы: ${Number(portfolioData?.burnRate || 15000).toLocaleString('uk-UA')} ₴/мес.
 
 ТРЕБОВАНИЯ К ОТВЕТУ:
-- Отвечай на русском языке, структурно, чётко, с конкретными цифрами и расчётами из портфеля.
-- Учитывай, что ОВДП не облагаются налогами (0% против 23% на депозитах), а 1 лот на вторичном рынке стоит ~1 050 ₴.`;
+- Отвечай на русском языке, кратко, по делу и без лишней теории — с конкретными цифрами и расчётами из портфеля.
+- Учитывай, что ОВДП не облагаются налогами (0%), а 1 гривневый лот на вторичном рынке стоит ~1 050 ₴.`;
 }
 
 function missingKeyMessage(): string {
@@ -151,10 +147,11 @@ export async function analyzeScreenshots(
 
     const prompt = `Ты — специализированный модуль распознавания интерфейсов Monobank (Украина).
 Тебе передано ${normalized.length} скриншот(ов). Объедини данные в одну сводку без дублей.
-Известные значения: Чёрная карта ${clientContext?.blackCardBalance ?? '—'} ₴, Белая карта ${clientContext?.whiteCardBalance ?? '—'} ₴, Подушка ${clientContext?.cushionBalance ?? '—'} ₴, USD $${clientContext?.usdBalance ?? '—'}.
+Известные значения: Чёрная карта ${clientContext?.blackCardBalance ?? '—'} ₴, Белая карта ${clientContext?.whiteCardBalance ?? '—'} ₴, Подушка ${clientContext?.cushionBalance ?? '—'} ₴, USD $${clientContext?.usdBalance ?? '—'}, EUR €${clientContext?.eurBalance ?? '—'}.
 1. Извлекай ТОЛЬКО реально видимые на скриншотах числа.
-2. Сопоставляй банки: "cushion" (Подушка), "usd_buffer" (Доллары/USD), "tech" (Техника), "health" (Здоров'я), "gas" (Бензин), "spotify" (Spotify), "sracklink" (сраклинк/Starlink), "leisure" (Досуг), "capital_transit" (Капитал).
-3. Для ОВДП укажи code (6 цифр), totalInvested, rate, units.`;
+2. Сопоставляй банки и валютные счета: "cushion" (Подушка), "usd_buffer" (Доллары/USD/$), "eur_buffer" (Евро/EUR/€), "tech" (Техника), "health" (Здоров'я), "gas" (Бензин), "spotify" (Spotify), "sracklink" (сраклинк/Starlink), "leisure" (Досуг).
+3. Для счетов/банок в евро обязательно ставь currency: "EUR" и id: "eur_buffer" (если это основной счёт/банка в евро).
+4. Для ОВДП укажи code (6 цифр), totalInvested, rate, units и currency ("UAH", "USD" или "EUR").`;
 
     const responseSchema = {
       type: Type.OBJECT,
@@ -191,6 +188,7 @@ export async function analyzeScreenshots(
                   units: { type: Type.NUMBER },
                   totalInvested: { type: Type.NUMBER },
                   rate: { type: Type.NUMBER },
+                  currency: { type: Type.STRING, nullable: true },
                   nextPaymentDate: { type: Type.STRING, nullable: true },
                 },
                 required: ['code', 'units', 'totalInvested', 'rate'],
@@ -355,165 +353,4 @@ export async function streamAdvisor(params: {
   }
 
   return { engine, sources, mutations: doneMutations };
-}
-
-export async function fetchRecommendations(portfolioData: any): Promise<{
-  summary: string;
-  tips: AiFinancialTip[];
-}> {
-  const apiKey = getStoredApiKey().trim();
-  const model = getStoredModel();
-
-  if (apiKey) {
-    const { ai, ThinkingLevel, Type } = await loadBrowserGenAi(apiKey);
-    const prompt = `Проанализируй портфель инвестора (Украина, ОВДП 0% налога, Monobank):
-- Капитал: ${Number(portfolioData.netWorthUah || 0).toLocaleString('uk-UA')} ₴
-- ОВДП: ${portfolioData.ovdpCount || 0} шт. на ${Number(portfolioData.ovdpTotalInvested || 0).toLocaleString('uk-UA')} ₴, ставка ${portfolioData.weightedOvdpRate || 16.3}%
-- Подушка: ${Number(portfolioData.cushionBalance || 0).toLocaleString('uk-UA')} / ${Number(portfolioData.cushionGoal || 50000).toLocaleString('uk-UA')} ₴
-- USD: $${portfolioData.usdBalance || 0} (курс ${portfolioData.usdRate || 45.25})
-- Свободный кэш: ${Number(portfolioData.freeCashForLots || 0).toLocaleString('uk-UA')} ₴
-- Стратегия: ${portfolioData.strategy || 'balanced'}
-Сформируй 4 компактных практических совета на русском языке.`;
-
-    const response = await ai.models.generateContent({
-      model,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            summary: { type: Type.STRING },
-            healthScore: { type: Type.NUMBER },
-            tips: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  id: { type: Type.STRING },
-                  category: { type: Type.STRING },
-                  priority: { type: Type.STRING },
-                  title: { type: Type.STRING },
-                  summary: { type: Type.STRING },
-                  details: { type: Type.STRING },
-                  impact: { type: Type.STRING },
-                  actionText: { type: Type.STRING },
-                  actionType: { type: Type.STRING },
-                  actionPayload: { type: Type.STRING },
-                },
-                required: ['id', 'category', 'priority', 'title', 'summary', 'details'],
-              },
-            },
-          },
-          required: ['summary', 'healthScore', 'tips'],
-        },
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      },
-    });
-    const parsed = JSON.parse(response.text || '{}');
-    if (Array.isArray(parsed?.tips) && parsed.tips.length > 0) {
-      return { summary: parsed.summary || '', tips: parsed.tips };
-    }
-    throw new Error('Пустой ответ Gemini API.');
-  }
-
-  const res = await fetch('/api/ai-advisor/recommendations', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ portfolioData, force: true }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (res.ok && data?.success && Array.isArray(data.tips) && data.tips.length > 0) {
-    return { summary: data.summary || '', tips: data.tips };
-  }
-  throw new Error(data?.error || missingKeyMessage());
-}
-
-export async function fetchMarketPulse(force = false): Promise<{
-  data: MarketPulseData;
-  fromCache?: boolean;
-}> {
-  if (!force) {
-    try {
-      const cachedRaw = localStorage.getItem(MARKET_PULSE_CACHE_KEY);
-      if (cachedRaw) {
-        const cached = JSON.parse(cachedRaw) as { data: MarketPulseData; timestamp: number };
-        if (cached?.data && Date.now() - cached.timestamp < MARKET_PULSE_TTL_MS) {
-          return { data: cached.data, fromCache: true };
-        }
-      }
-    } catch {
-      // ignore cache errors
-    }
-  }
-
-  const apiKey = getStoredApiKey().trim();
-  const model = getStoredModel();
-
-  try {
-    if (apiKey) {
-      const { ai, ThinkingLevel } = await loadBrowserGenAi(apiKey);
-      const prompt = `Найди актуальные на сегодня показатели Украины:
-1. Официальный курс USD/UAH НБУ.
-2. Курс продажи USD/UAH в Monobank.
-3. Диапазон доходности гривневых ОВДП.
-4. Уровень годовой инфляции в Украине (%).
-Верни ТОЛЬКО JSON-объект без markdown: {"usdRateNbu": number|null, "usdRateMonoSell": number|null, "ovdpYieldRange": string, "inflationRate": number|null, "summary": string}`;
-
-      const response = await ai.models.generateContent({
-        model,
-        contents: prompt,
-        config: {
-          tools: [{ googleSearch: {} }],
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        },
-      });
-      const raw = (response.text || '').trim();
-      const jsonMatch = raw.match(/\{[\s\S]*\}/);
-      const parsed = jsonMatch ? JSON.parse(jsonMatch[0]) : {};
-      const pulseData: MarketPulseData = {
-        usdRateNbu: typeof parsed.usdRateNbu === 'number' && parsed.usdRateNbu > 20 ? parsed.usdRateNbu : null,
-        usdRateMonoSell: typeof parsed.usdRateMonoSell === 'number' && parsed.usdRateMonoSell > 20 ? parsed.usdRateMonoSell : null,
-        ovdpYieldRange: typeof parsed.ovdpYieldRange === 'string' && parsed.ovdpYieldRange.trim() ? parsed.ovdpYieldRange : '15.3% – 16.8%',
-        inflationRate: typeof parsed.inflationRate === 'number' ? parsed.inflationRate : null,
-        summary: typeof parsed.summary === 'string' && parsed.summary.trim() ? parsed.summary : raw.slice(0, 220),
-        sources: extractGroundingSources(response),
-        updatedAt: new Date().toISOString(),
-        engine: model,
-      };
-      try {
-        localStorage.setItem(MARKET_PULSE_CACHE_KEY, JSON.stringify({ data: pulseData, timestamp: Date.now() }));
-      } catch {
-        // ignore
-      }
-      return { data: pulseData };
-    }
-
-    const res = await fetch(`/api/market-pulse${force ? '?force=1' : ''}`, {
-      signal: AbortSignal.timeout(15000),
-    });
-    const json = await res.json().catch(() => ({}));
-    if (res.ok && json?.success && json?.data) {
-      try {
-        localStorage.setItem(MARKET_PULSE_CACHE_KEY, JSON.stringify({ data: json.data, timestamp: Date.now() }));
-      } catch {
-        // ignore
-      }
-      return { data: json.data };
-    }
-    throw new Error(json?.error || missingKeyMessage());
-  } catch (err: any) {
-    try {
-      const staleRaw = localStorage.getItem(MARKET_PULSE_CACHE_KEY);
-      if (staleRaw) {
-        const stale = JSON.parse(staleRaw) as { data: MarketPulseData };
-        if (stale?.data) {
-          return { data: stale.data, fromCache: true };
-        }
-      }
-    } catch {
-      // ignore
-    }
-    throw new Error(err?.message || missingKeyMessage());
-  }
 }

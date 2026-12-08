@@ -1,31 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Landmark,
   Plus,
   Edit2,
   Trash2,
   Calendar,
-  ShieldCheck,
-  TrendingUp,
   ChevronRight,
   X,
-  Check,
 } from 'lucide-react';
-import { CashFlowItem, OvdpBond } from '../../types';
+import { Currency, OvdpBond } from '../../types';
 import {
+  calculateCouponFlow,
+  calculateWeightedAverageRate,
+  formatCurrency,
   formatUah,
-  calculateFisherRealYield,
-  calculateTaxArbitrage,
   getNearestBondCoupon,
+  toUah,
 } from '../../utils/finance';
-import { CashFlowModule } from './CashFlowModule';
 
 interface OvdpModuleProps {
   bonds: OvdpBond[];
-  events: CashFlowItem[];
-  inflationRate: number;
-  initialSection?: 'bonds' | 'cashflow';
-  onUpdateInflation: (rate: number) => void;
+  usdRate: number;
+  eurRate: number;
   onAddBond: (bond: OvdpBond) => void;
   onUpdateBond: (bond: OvdpBond) => void;
   onDeleteBond: (id: string) => void;
@@ -33,22 +29,15 @@ interface OvdpModuleProps {
 
 export const OvdpModule: React.FC<OvdpModuleProps> = ({
   bonds,
-  events,
-  inflationRate,
-  initialSection = 'bonds',
-  onUpdateInflation,
+  usdRate,
+  eurRate,
   onAddBond,
   onUpdateBond,
   onDeleteBond,
 }) => {
-  const [section, setSection] = useState<'bonds' | 'cashflow'>(initialSection);
   const [selectedBond, setSelectedBond] = useState<OvdpBond | null>(null);
   const [isEditing, setIsEditing] = useState<OvdpBond | null>(null);
   const [isAdding, setIsAdding] = useState(false);
-
-  useEffect(() => {
-    setSection(initialSection);
-  }, [initialSection]);
 
   useEffect(() => {
     if (!selectedBond && !isAdding && !isEditing) return;
@@ -63,21 +52,28 @@ export const OvdpModule: React.FC<OvdpModuleProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectedBond, isAdding, isEditing]);
 
-  const totalInvested = bonds.reduce((s, b) => s + b.totalInvested, 0);
+  const rates = { usdRate, eurRate };
+  const totalInvestedUah = bonds.reduce(
+    (s, b) => s + toUah(b.totalInvested, b.currency, rates),
+    0
+  );
   const totalUnits = bonds.reduce((s, b) => s + b.units, 0);
-  const totalNominal = bonds.reduce((s, b) => s + b.nominalValue, 0);
-  const weightedRate =
-    totalInvested > 0
-      ? bonds.reduce((s, b) => s + b.nominalRate * b.totalInvested, 0) / totalInvested
-      : 0;
-
+  const weightedRate = calculateWeightedAverageRate(bonds, rates);
+  const couponFlow = calculateCouponFlow(bonds, rates);
   const nearestBond = getNearestBondCoupon(bonds);
-  const realYield = calculateFisherRealYield(weightedRate, inflationRate);
-  const taxArbitrage = calculateTaxArbitrage(totalInvested, weightedRate, 14.0);
+
+  const upcomingPayments = useMemo(
+    () =>
+      [...bonds]
+        .filter((b) => b.couponPayment > 0)
+        .sort((a, b) => a.nextPaymentDate.localeCompare(b.nextPaymentDate)),
+    [bonds]
+  );
 
   const [formData, setFormData] = useState({
     code: '',
     name: '',
+    currency: 'UAH' as Currency,
     units: 10,
     totalInvested: 10500,
     nominalValue: 10000,
@@ -91,7 +87,8 @@ export const OvdpModule: React.FC<OvdpModuleProps> = ({
   const openAdd = () => {
     setFormData({
       code: '239' + Math.floor(100 + Math.random() * 900),
-      name: 'Військові ОВДП UA4000...',
+      name: 'Військові ОВДП',
+      currency: 'UAH',
       units: 10,
       totalInvested: 10500,
       nominalValue: 10000,
@@ -109,6 +106,7 @@ export const OvdpModule: React.FC<OvdpModuleProps> = ({
     setFormData({
       code: bond.code,
       name: bond.name,
+      currency: bond.currency || 'UAH',
       units: bond.units,
       totalInvested: bond.totalInvested,
       nominalValue: bond.nominalValue,
@@ -138,7 +136,7 @@ export const OvdpModule: React.FC<OvdpModuleProps> = ({
         units: safeUnits,
         accruedInterest: 0,
         purchasePricePerUnit: formData.totalInvested / safeUnits,
-        marketPricePerUnit: 1050,
+        marketPricePerUnit: formData.currency === 'UAH' ? 1050 : 1000,
         tranches: [
           {
             date: new Date().toISOString().split('T')[0],
@@ -154,243 +152,214 @@ export const OvdpModule: React.FC<OvdpModuleProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Segmented Section Switcher */}
-      <div className="fm-card p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="inline-flex p-0.5 bg-[#0C111B] border border-slate-800 rounded-lg self-start">
-          <button
-            type="button"
-            onClick={() => setSection('bonds')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-              section === 'bonds' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            Выпуски ({bonds.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('cashflow')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-              section === 'cashflow' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            График выплат ({events.length})
-          </button>
+      {/* Top Portfolio Summary */}
+      <div className="fm-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-4 sm:gap-6 text-xs">
+          <div>
+            <span className="text-slate-400 block">Вложено (экв. ₴)</span>
+            <strong className="text-base font-mono text-white">{formatUah(totalInvestedUah)}</strong>
+          </div>
+          <div>
+            <span className="text-slate-400 block">Бумаг / ставка</span>
+            <strong className="text-sm font-mono text-sky-400">
+              {totalUnits} шт. · {weightedRate.toFixed(1)}%
+            </strong>
+          </div>
+          <div>
+            <span className="text-slate-400 block">Купоны в год</span>
+            <strong className="text-sm font-mono text-emerald-400">
+              +{formatUah(couponFlow.annual)}
+            </strong>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3">
-          <span className="text-xs font-mono text-slate-400">
-            {totalUnits} шт. · {formatUah(totalInvested)} · Номинал {formatUah(totalNominal)}
-          </span>
-          {section === 'bonds' && (
-            <button
-              type="button"
-              onClick={openAdd}
-              className="h-9 flex items-center gap-1.5 px-3 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Добавить выпуск</span>
-            </button>
-          )}
-        </div>
+        <button
+          type="button"
+          onClick={openAdd}
+          className="h-9 px-3.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap self-start sm:self-auto"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Добавить выпуск</span>
+        </button>
       </div>
 
-      {section === 'cashflow' ? (
-        <CashFlowModule events={events} />
-      ) : (
-        <>
-          {/* Bond Cards Registry */}
-          {bonds.length === 0 ? (
-            <div className="fm-card p-8 text-center space-y-3">
-              <Landmark className="w-7 h-7 text-slate-600 mx-auto" />
-              <div className="text-sm font-semibold text-slate-200">Нет добавленных выпусков ОВДП</div>
-              <p className="text-xs text-slate-400">Добавьте облигации вручную или через сканер скриншотов.</p>
-              <button
-                type="button"
-                onClick={openAdd}
-                className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer"
-              >
-                Добавить первый выпуск
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {bonds.map((bond) => {
-                const isNearest = nearestBond?.id === bond.id;
-                return (
-                  <div
-                    key={bond.id}
-                    onClick={() => setSelectedBond(bond)}
-                    className={`group fm-card p-4 transition-colors cursor-pointer hover:border-slate-600 ${
-                      isNearest ? 'border-sky-500/40' : ''
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-bold font-mono text-white">ОВДП {bond.code}</span>
-                          <span className="text-xs font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded">
-                            {bond.nominalRate}%
-                          </span>
-                          {isNearest && (
-                            <span className="text-xs font-mono text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded">
-                              Ближайший купон
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-xs text-slate-400 mt-0.5 truncate">{bond.name}</div>
-                      </div>
-
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openEdit(bond);
-                          }}
-                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
-                          title="Редактировать"
-                          aria-label="Редактировать выпуск"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDeleteBond(bond.id);
-                          }}
-                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-950/30 cursor-pointer"
-                          title="Удалить (можно отменить)"
-                          aria-label="Удалить выпуск"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2 mt-3.5 pt-3 border-t border-slate-800/70 text-xs">
-                      <div>
-                        <div className="text-slate-400">Штук</div>
-                        <div className="text-sm font-bold font-mono text-white mt-0.5">{bond.units}</div>
-                      </div>
-                      <div>
-                        <div className="text-slate-400">Вложено</div>
-                        <div className="text-sm font-bold font-mono text-slate-200 mt-0.5">{formatUah(bond.totalInvested)}</div>
-                      </div>
-                      <div>
-                        <div className="text-slate-400">Купон / 6м</div>
-                        <div className="text-sm font-bold font-mono text-emerald-400 mt-0.5">+{formatUah(bond.couponPayment)}</div>
-                      </div>
-                    </div>
-
-                    <div className="mt-3 pt-2.5 border-t border-slate-800/50 flex items-center justify-between text-xs text-slate-400">
-                      <div className="flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                        <span>Выплата: <strong className="text-slate-200 font-mono">{bond.nextPaymentDate}</strong></span>
-                      </div>
-                      <div className="flex items-center gap-1 group-hover:text-emerald-400 transition-colors">
-                        <span>До <strong className="font-mono text-slate-300">{bond.maturityDate}</strong></span>
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Tax Arbitrage & Fisher Real Yield */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-            <div className="fm-card p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                  <h3 className="text-sm font-bold text-white">Налоговый арбитраж</h3>
-                </div>
-                <span className="text-xs font-mono font-bold text-emerald-400">
-                  +{formatUah(taxArbitrage.taxSavedAnnual)}/год
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 fm-inset p-3 text-xs">
-                <div>
-                  <div className="text-slate-400">ОВДП (0% налог)</div>
-                  <div className="text-base font-bold font-mono text-emerald-400 mt-0.5">
-                    {taxArbitrage.ovdpRate.toFixed(2)}%
-                  </div>
-                </div>
-                <div>
-                  <div className="text-slate-400">Депозит 14% (−23%)</div>
-                  <div className="text-base font-bold font-mono text-slate-300 mt-0.5">
-                    {taxArbitrage.depositNetRate.toFixed(2)}%
-                  </div>
-                </div>
-              </div>
-
-              <div className="text-xs text-slate-300 flex items-center gap-1.5">
-                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Экономия за счёт 0% НДФЛ и ВЗ: <strong>+{formatUah(taxArbitrage.taxSavedAnnual)}/год</strong></span>
-              </div>
-            </div>
-
-            <div className="fm-card p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-sky-400" />
-                  <h3 className="text-sm font-bold text-white">Реальная доходность (Фишер)</h3>
-                </div>
-                <span className="text-xs font-mono text-slate-400">Инфляция {inflationRate.toFixed(1)}%</span>
-              </div>
-
-              <input
-                type="range"
-                min="3"
-                max="20"
-                step="0.5"
-                value={inflationRate}
-                onChange={(e) => onUpdateInflation(parseFloat(e.target.value))}
-                className="w-full accent-sky-400 cursor-pointer h-1.5 bg-slate-800 rounded-lg"
-              />
-
-              <div className="grid grid-cols-2 gap-3 fm-inset p-3 text-xs">
-                <div>
-                  <div className="text-slate-400">Номинальная</div>
-                  <div className="text-base font-bold font-mono text-white mt-0.5">{weightedRate.toFixed(2)}%</div>
-                </div>
-                <div>
-                  <div className="text-slate-400">Реальная (сверх цен)</div>
-                  <div className={`text-base font-bold font-mono mt-0.5 ${realYield > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                    {realYield > 0 ? '+' : ''}{realYield.toFixed(2)}%
-                  </div>
-                </div>
-              </div>
-            </div>
+      {/* Automatic Upcoming Coupon Strip */}
+      {upcomingPayments.length > 0 && (
+        <div className="fm-card p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-slate-200 flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-sky-400" />
+              <span>Ближайшие выплаты</span>
+            </span>
+            <span className="text-slate-500 font-mono">{upcomingPayments.length} вып.</span>
           </div>
-        </>
+
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {upcomingPayments.map((bond) => {
+              const cur = bond.currency || 'UAH';
+              const isNext = nearestBond?.id === bond.id;
+              return (
+                <div
+                  key={bond.id}
+                  onClick={() => setSelectedBond(bond)}
+                  className={`shrink-0 px-3 py-2 rounded-lg border text-xs font-mono cursor-pointer transition-colors ${
+                    isNext
+                      ? 'bg-sky-500/10 border-sky-500/40'
+                      : 'bg-[#0C111B] border-slate-800 hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span className={isNext ? 'text-sky-300 font-semibold' : 'text-slate-400'}>
+                      {bond.nextPaymentDate}
+                    </span>
+                    <span className="text-slate-500">#{bond.code}</span>
+                  </div>
+                  <div className="text-sm font-bold text-emerald-400 mt-0.5">
+                    +{formatCurrency(bond.couponPayment, cur)}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       )}
 
-      {/* Bond Drill-Down Modal */}
+      {/* Bond Cards List */}
+      {bonds.length === 0 ? (
+        <div className="fm-card p-8 text-center space-y-3">
+          <Landmark className="w-7 h-7 text-slate-600 mx-auto" />
+          <div className="text-sm font-semibold text-slate-200">Нет добавленных выпусков ОВДП</div>
+          <p className="text-xs text-slate-400">Добавьте облигации вручную или через сканер.</p>
+          <button
+            type="button"
+            onClick={openAdd}
+            className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer"
+          >
+            Добавить выпуск
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {bonds.map((bond) => {
+            const cur = bond.currency || 'UAH';
+            const isNearest = nearestBond?.id === bond.id;
+            return (
+              <div
+                key={bond.id}
+                onClick={() => setSelectedBond(bond)}
+                className={`group fm-card p-4 transition-colors cursor-pointer hover:border-slate-600 ${
+                  isNearest ? 'border-sky-500/40' : ''
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold font-mono text-white">ОВДП {bond.code}</span>
+                      {cur !== 'UAH' && (
+                        <span className="text-[11px] font-mono font-semibold text-indigo-300 bg-indigo-500/15 px-1.5 py-0.5 rounded">
+                          {cur}
+                        </span>
+                      )}
+                      <span className="text-xs font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded">
+                        {bond.nominalRate}%
+                      </span>
+                      {isNearest && (
+                        <span className="text-xs font-mono text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded">
+                          Скоро купон
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-400 mt-0.5 truncate">{bond.name}</div>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openEdit(bond);
+                      }}
+                      className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                      title="Редактировать"
+                      aria-label="Редактировать выпуск"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteBond(bond.id);
+                      }}
+                      className="p-2 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-950/30 cursor-pointer"
+                      title="Удалить (можно отменить)"
+                      aria-label="Удалить выпуск"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 mt-3.5 pt-3 border-t border-slate-800/70 text-xs">
+                  <div>
+                    <div className="text-slate-400">Штук</div>
+                    <div className="text-sm font-bold font-mono text-white mt-0.5">{bond.units}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Вложено</div>
+                    <div className="text-sm font-bold font-mono text-slate-200 mt-0.5 truncate">
+                      {formatCurrency(bond.totalInvested, cur)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Купон / 6м</div>
+                    <div className="text-sm font-bold font-mono text-emerald-400 mt-0.5 truncate">
+                      +{formatCurrency(bond.couponPayment, cur)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-3 pt-2.5 border-t border-slate-800/50 flex items-center justify-between text-xs text-slate-400">
+                  <span>
+                    Выплата: <strong className="text-slate-200 font-mono">{bond.nextPaymentDate}</strong>
+                  </span>
+                  <div className="flex items-center gap-1 group-hover:text-emerald-400 transition-colors">
+                    <span>
+                      Погашение <strong className="font-mono text-slate-300">{bond.maturityDate}</strong>
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Bond Detail Modal */}
       {selectedBond && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
           onClick={() => setSelectedBond(null)}
           role="dialog"
           aria-modal="true"
-          aria-label={`Выпуск ${selectedBond.code}`}
+          aria-label={`ОВДП ${selectedBond.code}`}
         >
           <div
+            className="fm-card w-full sm:max-w-md rounded-t-2xl sm:rounded-xl p-5 shadow-2xl space-y-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5"
             onClick={(e) => e.stopPropagation()}
-            className="fm-card max-w-lg w-full p-5 shadow-2xl relative max-h-[90vh] overflow-y-auto space-y-4"
           >
             <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-800">
               <div>
-                <h3 className="text-base font-bold text-white">ОВДП {selectedBond.code}</h3>
-                <p className="text-xs text-slate-400 font-mono">{selectedBond.name}</p>
+                <div className="text-xs font-mono text-emerald-400">
+                  ОВДП {selectedBond.code} · {selectedBond.currency || 'UAH'}
+                </div>
+                <h3 className="text-base font-bold text-white mt-0.5">{selectedBond.name}</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedBond(null)}
-                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-white rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -398,35 +367,50 @@ export const OvdpModule: React.FC<OvdpModuleProps> = ({
 
             <div className="grid grid-cols-2 gap-2.5 text-xs">
               <div className="fm-inset p-3">
-                <span className="text-slate-400">Ставка</span>
-                <div className="text-sm font-bold font-mono text-emerald-400 mt-0.5">{selectedBond.nominalRate}%</div>
-              </div>
-              <div className="fm-inset p-3">
-                <span className="text-slate-400">Следующий купон</span>
+                <div className="text-slate-400">Вложено</div>
                 <div className="text-sm font-bold font-mono text-white mt-0.5">
-                  +{formatUah(selectedBond.couponPayment)} ({selectedBond.nextPaymentDate})
+                  {formatCurrency(selectedBond.totalInvested, selectedBond.currency || 'UAH')}
                 </div>
               </div>
               <div className="fm-inset p-3">
-                <span className="text-slate-400">Вложено ({selectedBond.units} шт.)</span>
-                <div className="text-sm font-bold font-mono text-white mt-0.5">{formatUah(selectedBond.totalInvested)}</div>
+                <div className="text-slate-400">Номинал ({selectedBond.units} шт.)</div>
+                <div className="text-sm font-bold font-mono text-white mt-0.5">
+                  {formatCurrency(selectedBond.nominalValue, selectedBond.currency || 'UAH')}
+                </div>
               </div>
               <div className="fm-inset p-3">
-                <span className="text-slate-400">Номинал ({selectedBond.maturityDate})</span>
-                <div className="text-sm font-bold font-mono text-sky-300 mt-0.5">{formatUah(selectedBond.nominalValue)}</div>
+                <div className="text-slate-400">Ставка</div>
+                <div className="text-sm font-bold font-mono text-emerald-400 mt-0.5">
+                  {selectedBond.nominalRate}%
+                </div>
+              </div>
+              <div className="fm-inset p-3">
+                <div className="text-slate-400">Следующий купон</div>
+                <div className="text-sm font-bold font-mono text-sky-400 mt-0.5">
+                  +{formatCurrency(selectedBond.couponPayment, selectedBond.currency || 'UAH')}
+                </div>
               </div>
             </div>
 
-            <div>
-              <h4 className="text-xs font-semibold text-slate-300 mb-2">История покупок</h4>
-              <div className="space-y-2 pl-3 border-l border-emerald-500/40 text-xs">
-                {selectedBond.tranches.map((t, idx) => (
-                  <div key={idx}>
-                    <span className="text-slate-400 font-mono">{t.date}</span>
-                    <div className="text-slate-200">{t.units} шт. по {formatUah(t.price)}</div>
-                  </div>
-                ))}
-              </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const b = selectedBond;
+                  setSelectedBond(null);
+                  openEdit(b);
+                }}
+                className="h-9 px-3.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-white cursor-pointer"
+              >
+                Редактировать
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedBond(null)}
+                className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer"
+              >
+                Закрыть
+              </button>
             </div>
           </div>
         </div>
@@ -435,7 +419,7 @@ export const OvdpModule: React.FC<OvdpModuleProps> = ({
       {/* Add / Edit Bond Modal */}
       {(isAdding || isEditing) && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
           onClick={() => {
             setIsAdding(false);
             setIsEditing(null);
@@ -447,11 +431,11 @@ export const OvdpModule: React.FC<OvdpModuleProps> = ({
           <form
             onSubmit={handleSave}
             onClick={(e) => e.stopPropagation()}
-            className="fm-card max-w-md w-full p-5 shadow-2xl space-y-3 text-xs"
+            className="fm-card w-full sm:max-w-md rounded-t-2xl sm:rounded-xl p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5"
           >
-            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-              <h3 className="text-sm font-bold text-white">
-                {isEditing ? `Редактировать ОВДП ${formData.code}` : 'Новый выпуск ОВДП'}
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">
+                {isEditing ? `Редактировать ${isEditing.code}` : 'Добавить выпуск ОВДП'}
               </h3>
               <button
                 type="button"
@@ -459,108 +443,145 @@ export const OvdpModule: React.FC<OvdpModuleProps> = ({
                   setIsAdding(false);
                   setIsEditing(null);
                 }}
-                className="p-1 text-slate-400 hover:text-white cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-white rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div>
-              <label className="text-slate-400 block mb-1">Код выпуска</label>
-              <input
-                type="text"
-                required
-                value={formData.code}
-                onChange={(e) => setFormData({ ...formData, code: e.target.value })}
-                className="w-full h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white font-mono"
-              />
-            </div>
+            <div className="space-y-3 text-xs">
+              <div>
+                <span className="text-slate-400 block mb-1">Валюта выпуска</span>
+                <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#0C111B] border border-slate-800 rounded-lg">
+                  {([
+                    { id: 'UAH', label: 'UAH ₴' },
+                    { id: 'USD', label: 'USD $' },
+                    { id: 'EUR', label: 'EUR €' },
+                  ] as const).map((cur) => (
+                    <button
+                      key={cur.id}
+                      type="button"
+                      onClick={() => setFormData({ ...formData, currency: cur.id })}
+                      className={`h-8 rounded-md font-mono font-semibold cursor-pointer ${
+                        formData.currency === cur.id
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {cur.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-            <div>
-              <label className="text-slate-400 block mb-1">Название</label>
-              <input
-                type="text"
-                required
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                className="w-full h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white"
-              />
-            </div>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="text-slate-400 block mb-1">Код (6 цифр)</span>
+                  <input
+                    type="text"
+                    required
+                    value={formData.code}
+                    onChange={(e) => setFormData({ ...formData, code: e.target.value })}
+                    className="w-full h-10 bg-[#0C111B] border border-slate-800 rounded-lg px-3 font-mono text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </label>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-slate-400 block mb-1">Штук</label>
-                <input
-                  type="number"
-                  min="1"
-                  required
-                  value={formData.units}
-                  onChange={(e) => {
-                    const u = parseInt(e.target.value, 10) || 1;
-                    setFormData({ ...formData, units: u, nominalValue: u * 1000 });
-                  }}
-                  className="w-full h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white font-mono"
-                />
+                <label className="block">
+                  <span className="text-slate-400 block mb-1">Ставка (%)</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    required
+                    value={formData.nominalRate}
+                    onChange={(e) =>
+                      setFormData({ ...formData, nominalRate: parseFloat(e.target.value) || 0 })
+                    }
+                    className="w-full h-10 bg-[#0C111B] border border-slate-800 rounded-lg px-3 font-mono text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </label>
               </div>
-              <div>
-                <label className="text-slate-400 block mb-1">Ставка (%)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  value={formData.nominalRate}
-                  onChange={(e) => setFormData({ ...formData, nominalRate: parseFloat(e.target.value) || 0 })}
-                  className="w-full h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white font-mono"
-                />
-              </div>
-            </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-slate-400 block mb-1">Вложено (₴)</label>
+              <label className="block">
+                <span className="text-slate-400 block mb-1">Название</span>
                 <input
-                  type="number"
-                  step="0.01"
+                  type="text"
                   required
-                  value={formData.totalInvested}
-                  onChange={(e) => setFormData({ ...formData, totalInvested: parseFloat(e.target.value) || 0 })}
-                  className="w-full h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white font-mono"
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  className="w-full h-10 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white focus:outline-none focus:border-emerald-500"
                 />
-              </div>
-              <div>
-                <label className="text-slate-400 block mb-1">Купон за 6 мес (₴)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  value={formData.couponPayment}
-                  onChange={(e) => setFormData({ ...formData, couponPayment: parseFloat(e.target.value) || 0 })}
-                  className="w-full h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white font-mono"
-                />
-              </div>
-            </div>
+              </label>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-slate-400 block mb-1">Ближайшая выплата</label>
-                <input
-                  type="date"
-                  required
-                  value={formData.nextPaymentDate}
-                  onChange={(e) => setFormData({ ...formData, nextPaymentDate: e.target.value })}
-                  className="w-full h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white font-mono"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="text-slate-400 block mb-1">Штук</span>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={formData.units}
+                    onChange={(e) => {
+                      const units = Math.max(1, parseInt(e.target.value, 10) || 1);
+                      setFormData({ ...formData, units, nominalValue: units * 1000 });
+                    }}
+                    className="w-full h-10 bg-[#0C111B] border border-slate-800 rounded-lg px-3 font-mono text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="text-slate-400 block mb-1">Вложено ({formData.currency})</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    required
+                    value={formData.totalInvested}
+                    onChange={(e) =>
+                      setFormData({ ...formData, totalInvested: parseFloat(e.target.value) || 0 })
+                    }
+                    className="w-full h-10 bg-[#0C111B] border border-slate-800 rounded-lg px-3 font-mono text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </label>
               </div>
-              <div>
-                <label className="text-slate-400 block mb-1">Погашение</label>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="text-slate-400 block mb-1">Купон за 6м ({formData.currency})</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    required
+                    value={formData.couponPayment}
+                    onChange={(e) =>
+                      setFormData({ ...formData, couponPayment: parseFloat(e.target.value) || 0 })
+                    }
+                    className="w-full h-10 bg-[#0C111B] border border-slate-800 rounded-lg px-3 font-mono text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="text-slate-400 block mb-1">Ближайшая выплата</span>
+                  <input
+                    type="date"
+                    required
+                    value={formData.nextPaymentDate}
+                    onChange={(e) =>
+                      setFormData({ ...formData, nextPaymentDate: e.target.value })
+                    }
+                    className="w-full h-10 bg-[#0C111B] border border-slate-800 rounded-lg px-3 font-mono text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </label>
+              </div>
+
+              <label className="block">
+                <span className="text-slate-400 block mb-1">Дата погашения</span>
                 <input
                   type="date"
                   required
                   value={formData.maturityDate}
                   onChange={(e) => setFormData({ ...formData, maturityDate: e.target.value })}
-                  className="w-full h-9 bg-[#0C111B] border border-slate-800 rounded-lg px-3 text-white font-mono"
+                  className="w-full h-10 bg-[#0C111B] border border-slate-800 rounded-lg px-3 font-mono text-white focus:outline-none focus:border-emerald-500"
                 />
-              </div>
+              </label>
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
@@ -570,13 +591,13 @@ export const OvdpModule: React.FC<OvdpModuleProps> = ({
                   setIsAdding(false);
                   setIsEditing(null);
                 }}
-                className="h-9 px-3.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium cursor-pointer"
+                className="h-10 px-4 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 cursor-pointer"
               >
                 Отмена
               </button>
               <button
                 type="submit"
-                className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
+                className="h-10 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer"
               >
                 Сохранить
               </button>

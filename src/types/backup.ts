@@ -4,6 +4,7 @@ export interface FinmonBackupData {
   blackCardBalance: number;
   whiteCardBalance: number;
   usdRate: number;
+  eurRate?: number;
   burnRate: number;
   inflationRate: number;
   portfolioStrategy: PortfolioStrategy;
@@ -11,7 +12,7 @@ export interface FinmonBackupData {
   bonds: OvdpBond[];
   jars: MonobankJar[];
   installments: Installment[];
-  events: CashFlowItem[];
+  events?: CashFlowItem[];
   joyPurchases?: JoyPurchase[];
   wishlistItems?: WishlistItem[];
   monthlySnapshots?: NetWorthSnapshot[];
@@ -24,6 +25,7 @@ export interface FinmonBackupSummary {
   appVersion: string;
   netWorthUah: number;
   netWorthUsd: number;
+  netWorthEur?: number;
   blackCardBalance: number;
   whiteCardBalance: number;
   cushionBalance: number;
@@ -59,6 +61,7 @@ export interface RecoverySnapshot {
   trigger: SnapshotTrigger;
   netWorthUah: number;
   netWorthUsd: number;
+  netWorthEur?: number;
   bondsCount: number;
   jarsCount: number;
   installmentsCount: number;
