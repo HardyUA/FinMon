@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ru" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>FinMon</title>
+    <meta name="description" content="Личный финансовый кошелёк: Monobank API (UAH, USD, EUR) и ОВДП." />
+    <meta property="og:title" content="FinMon" />
+    <meta property="og:description" content="Личный финансовый кошелёк: Monobank API (UAH, USD, EUR) и ОВДП." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+      // Gracefully silence harmless HMR WebSocket disconnection events in AI Studio preview iframe
+      window.addEventListener('unhandledrejection', function(event) {
+        var reason = event && event.reason;
+        var msg = (reason && (reason.message || reason.stack || String(reason))) || '';
+        if (msg.includes('WebSocket') || msg.includes('createWebSocketModuleRunnerTransport') || msg.includes('@vite/client')) {
+          event.preventDefault();
+        }
+      });
+      window.addEventListener('error', function(event) {
+        var msg = (event && (event.message || (event.error && event.error.message))) || '';
+        var src = (event && event.filename) || '';
+        if (msg.includes('WebSocket') || msg.includes('createWebSocketModuleRunnerTransport') || src.includes('@vite/client')) {
+          event.preventDefault();
+          return true;
+        }
+      }, true);
+    </script>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script>
+      (function () {
+        try {
+          var tg = window.Telegram && window.Telegram.WebApp;
+          if (tg) {
+            if (typeof tg.ready === 'function') tg.ready();
+            if (typeof tg.expand === 'function') tg.expand();
+          }
+        } catch (e) {}
+
+        if (window.location.hostname.endsWith('github.io')) {
+          window.setTimeout(function () {
+            if (!document.querySelector('script[src="/src/main.tsx"]')) return;
+            var root = document.getElementById('root');
+            if (!root || root.childElementCount > 0) return;
+            root.innerHTML =
+              '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#0B0F17;color:#F1F5F9;font-family:Plus Jakarta Sans,system-ui,sans-serif;">' +
+                '<div style="max-width:440px;width:100%;background:#111722;border:1px solid rgba(148,163,184,0.2);border-radius:16px;padding:24px;box-sizing:border-box;">' +
+                  '<h1 style="margin:0 0 12px;font-size:18px;font-weight:700;color:#10B981;">Нужно переключить ветку GitHub Pages</h1>' +
+                  '<p style="margin:0 0 14px;font-size:14px;line-height:1.5;color:#CBD5E1;">Сейчас GitHub Pages раздаёт исходники из ветки <b>main</b> вместо собранного приложения.</p>' +
+                  '<p style="margin:0 0 18px;font-size:14px;line-height:1.5;color:#CBD5E1;">Откройте <b>Settings → Pages</b>, в разделе <b>Build and deployment → Branch</b> выберите <b>gh-pages</b> и нажмите <b>Save</b> (или выберите Source: <b>GitHub Actions</b>).</p>' +
+                  '<a href="https://github.com/HardyUA/FinMon/settings/pages" style="display:inline-block;padding:10px 16px;border-radius:10px;background:#10B981;color:#052E16;font-weight:700;font-size:14px;text-decoration:none;">Открыть Settings → Pages</a>' +
+                '</div>' +
+              '</div>';
+          }, 1200);
+        }
+      })();
+    </script>
+    <script type="module" crossorigin src="./assets/index-Bq2GoY7W.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-Cu3r2Pyb.css">
+  </head>
+  <body style="background-color:#090D14;color:#F1F5F9;margin:0;" class="bg-[#090D14] text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+    <div id="root"></div>
+  </body>
+</html>
+
