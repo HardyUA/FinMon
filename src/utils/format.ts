@@ -10,11 +10,11 @@ export function getEffectiveRates(rates: FxRates): { usd: number; eur: number } 
   const usd =
     rates.customUsd && Number.isFinite(rates.customUsd) && rates.customUsd > 10
       ? rates.customUsd
-      : rates.usdSell;
+      : rates.usdBuy || rates.usdSell;
   const eur =
     rates.customEur && Number.isFinite(rates.customEur) && rates.customEur > 10
       ? rates.customEur
-      : rates.eurSell;
+      : rates.eurBuy || rates.eurSell;
   return {
     usd: usd > 0 ? usd : 41.5,
     eur: eur > 0 ? eur : 45.2,

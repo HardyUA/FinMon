@@ -200,7 +200,9 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
         {/* 2. Currency Rates */}
         <section className="pt-4 border-t border-slate-800/80 space-y-2.5">
           <div className="flex items-center justify-between">
-            <span className="font-semibold text-white">Курсы валют (по курсу продажи)</span>
+            <span className="font-semibold text-white">
+              Курсы валют (оценка по курсу покупки Monobank)
+            </span>
             <button
               type="button"
               onClick={() => void onRefreshPublicRates()}

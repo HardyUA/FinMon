@@ -72,14 +72,40 @@ export const WalletTab: React.FC<WalletTabProps> = ({
   const { accounts, jars, bonds, installments, rates, hiddenMonoIds, displayCurrency, privacyMode } =
     state;
 
+  const [showEmptyItems, setShowEmptyItems] = useState(false);
+
   const visibleAccounts = useMemo(
-    () => accounts.filter((a) => !hiddenMonoIds.includes(a.id)),
-    [accounts, hiddenMonoIds]
+    () =>
+      accounts
+        .filter((a) => !hiddenMonoIds.includes(a.id))
+        .sort(
+          (a, b) =>
+            Math.abs(toUah(b.balance, b.currency, rates)) -
+            Math.abs(toUah(a.balance, a.currency, rates))
+        ),
+    [accounts, hiddenMonoIds, rates]
   );
   const visibleJars = useMemo(
-    () => jars.filter((j) => !hiddenMonoIds.includes(j.id)),
-    [jars, hiddenMonoIds]
+    () =>
+      jars
+        .filter((j) => !hiddenMonoIds.includes(j.id))
+        .sort(
+          (a, b) =>
+            Math.abs(toUah(b.balance, b.currency, rates)) -
+            Math.abs(toUah(a.balance, a.currency, rates))
+        ),
+    [jars, hiddenMonoIds, rates]
   );
+
+  const emptyAccountsCount = visibleAccounts.filter((a) => Math.abs(a.balance) < 0.01).length;
+  const emptyJarsCount = visibleJars.filter((j) => Math.abs(j.balance) < 0.01).length;
+
+  const displayedAccounts = showEmptyItems
+    ? visibleAccounts
+    : visibleAccounts.filter((a) => Math.abs(a.balance) >= 0.01);
+  const displayedJars = showEmptyItems
+    ? visibleJars
+    : visibleJars.filter((j) => Math.abs(j.balance) >= 0.01);
 
   // Portfolio valuation breakdown in UAH
   const totals = useMemo(() => {
@@ -400,13 +426,15 @@ export const WalletTab: React.FC<WalletTabProps> = ({
           </button>
         </div>
 
-        {visibleAccounts.length === 0 ? (
+        {displayedAccounts.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-400">
-            Нет счетов. Подключите Monobank или добавьте наличные / внешний счёт.
+            {visibleAccounts.length === 0
+              ? 'Нет счетов. Подключите Monobank или добавьте наличные / внешний счёт.'
+              : 'Все счета с ненулевым балансом отсутствуют.'}
           </div>
         ) : (
           <div className="divide-y divide-slate-800/60">
-            {visibleAccounts.map((acc) => {
+            {displayedAccounts.map((acc) => {
               const uahEquiv = toUah(acc.balance, acc.currency, rates);
               return (
                 <button
@@ -465,6 +493,17 @@ export const WalletTab: React.FC<WalletTabProps> = ({
             })}
           </div>
         )}
+        {emptyAccountsCount > 0 && (
+          <div className="px-4 py-2 border-t border-slate-800/60">
+            <button
+              type="button"
+              onClick={() => setShowEmptyItems((v) => !v)}
+              className="text-[11px] font-medium text-slate-400 hover:text-slate-200 cursor-pointer"
+            >
+              {showEmptyItems ? 'Скрыть пустые' : `Показать пустые (${emptyAccountsCount})`}
+            </button>
+          </div>
+        )}
       </section>
 
       {/* 4. Jars & Savings */}
@@ -486,13 +525,15 @@ export const WalletTab: React.FC<WalletTabProps> = ({
           </button>
         </div>
 
-        {visibleJars.length === 0 ? (
+        {displayedJars.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-400">
-            Банки появятся после подключения Monobank или добавления вручную.
+            {visibleJars.length === 0
+              ? 'Банки появятся после подключения Monobank или добавления вручную.'
+              : 'Все банки с ненулевым балансом отсутствуют.'}
           </div>
         ) : (
           <div className="divide-y divide-slate-800/60">
-            {visibleJars.map((jar) => {
+            {displayedJars.map((jar) => {
               const hasGoal = jar.goal > 0;
               const pct = hasGoal ? Math.min(100, (jar.balance / jar.goal) * 100) : 0;
               const uahEquiv = toUah(jar.balance, jar.currency, rates);
@@ -547,6 +588,17 @@ export const WalletTab: React.FC<WalletTabProps> = ({
                 </button>
               );
             })}
+          </div>
+        )}
+        {emptyJarsCount > 0 && (
+          <div className="px-4 py-2 border-t border-slate-800/60">
+            <button
+              type="button"
+              onClick={() => setShowEmptyItems((v) => !v)}
+              className="text-[11px] font-medium text-slate-400 hover:text-slate-200 cursor-pointer"
+            >
+              {showEmptyItems ? 'Скрыть пустые' : `Показать пустые (${emptyJarsCount})`}
+            </button>
           </div>
         )}
       </section>
