@@ -109,10 +109,10 @@ export function buildCouponTimeline(bonds: BondItem[], monthsAhead = 12): Timeli
   const events: TimelineEvent[] = [];
 
   for (const bond of bonds) {
-    if (!bond.nextPaymentDate || bond.units <= 0) continue;
+    if (bond.units <= 0) continue;
     const freq = Math.max(1, bond.couponFrequencyMonths || 6);
     const matDate = bond.maturityDate || '2099-12-31';
-    let cursor: string | null = bond.nextPaymentDate;
+    let cursor: string | null = bond.couponPayment > 0 ? bond.nextPaymentDate : null;
     let guard = 0;
 
     while (cursor && cursor <= cutoffIso && cursor <= matDate && guard < 40) {

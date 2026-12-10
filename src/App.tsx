@@ -255,6 +255,7 @@ export default function App() {
               await runMonoSync(monoToken, false);
             }}
             onOpenSettings={() => setSettingsOpen(true)}
+            onOpenBondsTab={() => setActiveTab('bonds')}
             onSelectCurrency={(displayCurrency: Currency) =>
               updateState((prev) => ({ ...prev, displayCurrency }))
             }

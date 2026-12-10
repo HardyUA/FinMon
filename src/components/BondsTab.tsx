@@ -29,14 +29,17 @@ export const BondsTab: React.FC<BondsTabProps> = ({
     let totalUnits = 0;
     let weightedSum = 0;
     let annualCouponUah = 0;
+    const byCurrency: Record<Currency, number> = { UAH: 0, EUR: 0, USD: 0 };
 
     for (const b of bonds) {
-      const invUah = toUah(b.totalInvested, b.currency, rates);
+      const cur = b.currency || 'UAH';
+      const invUah = toUah(b.totalInvested, cur, rates);
       totalInvestedUah += invUah;
       totalUnits += b.units;
       weightedSum += b.nominalRate * invUah;
+      byCurrency[cur] += b.totalInvested;
       const mul = 12 / (b.couponFrequencyMonths || 6);
-      annualCouponUah += toUah(b.couponPayment * mul, b.currency, rates);
+      annualCouponUah += toUah(b.couponPayment * mul, cur, rates);
     }
 
     return {
@@ -45,6 +48,7 @@ export const BondsTab: React.FC<BondsTabProps> = ({
       avgRate: totalInvestedUah > 0 ? weightedSum / totalInvestedUah : 0,
       annualCouponUah,
       monthlyCouponUah: annualCouponUah / 12,
+      byCurrency,
     };
   }, [bonds, rates]);
 
@@ -111,20 +115,56 @@ export const BondsTab: React.FC<BondsTabProps> = ({
     });
   };
 
+  const handleSelectDraftCurrency = (cur: Currency) => {
+    if (!addingBond) {
+      setDraft({ ...draft, currency: cur });
+      return;
+    }
+    if (cur === 'EUR') {
+      setDraft({
+        ...draft,
+        currency: 'EUR',
+        units: '1',
+        totalInvested: '1000',
+        nominalRate: '3.2',
+        couponPayment: '16',
+      });
+    } else if (cur === 'USD') {
+      setDraft({
+        ...draft,
+        currency: 'USD',
+        units: '1',
+        totalInvested: '1000',
+        nominalRate: '4.2',
+        couponPayment: '21',
+      });
+    } else {
+      setDraft({
+        ...draft,
+        currency: 'UAH',
+        units: '10',
+        totalInvested: '10500',
+        nominalRate: '16.5',
+        couponPayment: '825',
+      });
+    }
+  };
+
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    const parseDec = (s: string) => parseFloat(s.replace(',', '.')) || 0;
     const safeUnits = Math.max(1, parseInt(draft.units, 10) || 1);
     const payload = {
       code: draft.code.trim() || '000000',
       name: draft.name.trim() || `ОВДП ${draft.code}`,
       currency: draft.currency,
       units: safeUnits,
-      totalInvested: Math.max(0, parseFloat(draft.totalInvested) || 0),
-      nominalRate: Math.max(0, parseFloat(draft.nominalRate) || 0),
-      couponPayment: Math.max(0, parseFloat(draft.couponPayment) || 0),
+      totalInvested: Math.max(0, parseDec(draft.totalInvested)),
+      nominalRate: Math.max(0, parseDec(draft.nominalRate)),
+      couponPayment: Math.max(0, parseDec(draft.couponPayment)),
       couponFrequencyMonths: selectedBond?.couponFrequencyMonths || 6,
-      nextPaymentDate: draft.nextPaymentDate,
-      maturityDate: draft.maturityDate,
+      nextPaymentDate: draft.nextPaymentDate.trim(),
+      maturityDate: draft.maturityDate.trim(),
     };
 
     if (addingBond) {
@@ -159,6 +199,14 @@ export const BondsTab: React.FC<BondsTabProps> = ({
             <div className="text-2xl sm:text-3xl font-bold font-mono text-white mt-0.5">
               {formatMoney(stats.totalInvestedUah, 'UAH', privacyMode)}
             </div>
+            {(stats.byCurrency.EUR > 0 || stats.byCurrency.USD > 0) && (
+              <div className="text-[11px] font-mono text-slate-400 mt-1">
+                {(['UAH', 'EUR', 'USD'] as Currency[])
+                  .filter((c) => stats.byCurrency[c] > 0)
+                  .map((c) => formatMoney(stats.byCurrency[c], c, privacyMode))
+                  .join(' · ')}
+              </div>
+            )}
           </div>
 
           <button
@@ -285,8 +333,12 @@ export const BondsTab: React.FC<BondsTabProps> = ({
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-400 font-mono mt-0.5 truncate">
-                    {bond.units} шт. · купон +{formatMoney(bond.couponPayment, bond.currency, privacyMode)}{' '}
-                    ({bond.nextPaymentDate})
+                    {bond.units} шт.
+                    {bond.couponPayment > 0
+                      ? ` · купон +${formatMoney(bond.couponPayment, bond.currency, privacyMode)}${
+                          bond.nextPaymentDate ? ` (${bond.nextPaymentDate})` : ''
+                        }`
+                      : ''}
                   </div>
                 </div>
 
@@ -295,8 +347,12 @@ export const BondsTab: React.FC<BondsTabProps> = ({
                     <div className="text-sm font-bold font-mono text-white">
                       {formatMoney(bond.totalInvested, bond.currency, privacyMode)}
                     </div>
-                    <div className="text-[11px] font-mono text-slate-500">
-                      до {bond.maturityDate}
+                    <div className="text-[11px] font-mono text-slate-400">
+                      {bond.currency !== 'UAH'
+                        ? formatMoney(toUah(bond.totalInvested, bond.currency, rates), 'UAH', privacyMode)
+                        : bond.maturityDate
+                        ? `до ${bond.maturityDate}`
+                        : ''}
                     </div>
                   </div>
                   <ChevronRight className="w-4 h-4 text-slate-600 group-hover:text-slate-300" />
@@ -354,7 +410,7 @@ export const BondsTab: React.FC<BondsTabProps> = ({
                 <button
                   key={cur}
                   type="button"
-                  onClick={() => setDraft({ ...draft, currency: cur })}
+                  onClick={() => handleSelectDraftCurrency(cur)}
                   className={`h-8 rounded-lg font-mono font-semibold cursor-pointer ${
                     draft.currency === cur
                       ? 'bg-emerald-600 text-white'
@@ -412,7 +468,6 @@ export const BondsTab: React.FC<BondsTabProps> = ({
               <input
                 type="number"
                 step="0.01"
-                required
                 value={draft.couponPayment}
                 onChange={(e) => setDraft({ ...draft, couponPayment: e.target.value })}
                 className="w-full h-10 bg-[#090D14] border border-slate-800 rounded-xl px-3 font-mono text-white focus:outline-none focus:border-emerald-500"
@@ -425,7 +480,6 @@ export const BondsTab: React.FC<BondsTabProps> = ({
               <span className="text-slate-400 block mb-1">Ближайший купон</span>
               <input
                 type="date"
-                required
                 value={draft.nextPaymentDate}
                 onChange={(e) => setDraft({ ...draft, nextPaymentDate: e.target.value })}
                 className="w-full h-10 bg-[#090D14] border border-slate-800 rounded-xl px-3 font-mono text-white focus:outline-none focus:border-emerald-500"
@@ -435,7 +489,6 @@ export const BondsTab: React.FC<BondsTabProps> = ({
               <span className="text-slate-400 block mb-1">Погашение</span>
               <input
                 type="date"
-                required
                 value={draft.maturityDate}
                 onChange={(e) => setDraft({ ...draft, maturityDate: e.target.value })}
                 className="w-full h-10 bg-[#090D14] border border-slate-800 rounded-xl px-3 font-mono text-white focus:outline-none focus:border-emerald-500"

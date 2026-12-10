@@ -8,6 +8,7 @@ import {
   ShoppingBag,
   ChevronRight,
   EyeOff,
+  Landmark,
 } from 'lucide-react';
 import {
   AccountItem,
@@ -31,6 +32,7 @@ interface WalletTabProps {
   monoError: string | null;
   onSyncMono: () => Promise<void>;
   onOpenSettings: () => void;
+  onOpenBondsTab: () => void;
   onSelectCurrency: (c: Currency) => void;
   onAddAccount: (acc: AccountItem) => void;
   onUpdateAccount: (acc: AccountItem) => void;
@@ -57,6 +59,7 @@ export const WalletTab: React.FC<WalletTabProps> = ({
   monoError,
   onSyncMono,
   onOpenSettings,
+  onOpenBondsTab,
   onSelectCurrency,
   onAddAccount,
   onUpdateAccount,
@@ -106,6 +109,38 @@ export const WalletTab: React.FC<WalletTabProps> = ({
   const displayedJars = showEmptyItems
     ? visibleJars
     : visibleJars.filter((j) => Math.abs(j.balance) >= 0.01);
+
+  const bondGroups = useMemo(() => {
+    const groups: Array<{
+      currency: Currency;
+      units: number;
+      invested: number;
+      uahValue: number;
+      weightedRate: number;
+      count: number;
+    }> = [];
+
+    (['UAH', 'EUR', 'USD'] as Currency[]).forEach((cur) => {
+      const items = bonds.filter((b) => (b.currency || 'UAH') === cur);
+      if (items.length === 0) return;
+      const invested = items.reduce((s, b) => s + b.totalInvested, 0);
+      const units = items.reduce((s, b) => s + b.units, 0);
+      const weightedRate =
+        invested > 0
+          ? items.reduce((s, b) => s + b.nominalRate * b.totalInvested, 0) / invested
+          : 0;
+      groups.push({
+        currency: cur,
+        units,
+        invested,
+        uahValue: toUah(invested, cur, rates),
+        weightedRate,
+        count: items.length,
+      });
+    });
+
+    return groups;
+  }, [bonds, rates]);
 
   // Portfolio valuation breakdown in UAH
   const totals = useMemo(() => {
@@ -603,7 +638,81 @@ export const WalletTab: React.FC<WalletTabProps> = ({
         )}
       </section>
 
-      {/* 5. Installments (Покупка частями) */}
+      {/* 5. Government Bonds (ОВДП) */}
+      <section className="wallet-card overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-800/70 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Landmark className="w-4 h-4 text-sky-400" />
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300">
+              Облигации (ОВДП)
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenBondsTab}
+            className="text-xs font-semibold text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>ОВДП</span>
+          </button>
+        </div>
+
+        {bondGroups.length === 0 ? (
+          <div className="p-5 text-center space-y-2">
+            <div className="text-xs text-slate-400">Выпусков ОВДП пока нет.</div>
+            <button
+              type="button"
+              onClick={onOpenBondsTab}
+              className="text-xs font-semibold text-emerald-400 hover:text-emerald-300 cursor-pointer"
+            >
+              Добавить во вкладке «ОВДП» →
+            </button>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-800/60">
+            {bondGroups.map((g) => (
+              <button
+                key={g.currency}
+                type="button"
+                onClick={onOpenBondsTab}
+                className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-800/35 active:bg-slate-800/60 transition-colors text-left cursor-pointer group"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    className={`w-8 h-8 rounded-xl font-mono text-xs font-bold flex items-center justify-center shrink-0 ${CURRENCY_BADGE[g.currency]}`}
+                  >
+                    {CURRENCY_SYMBOL[g.currency]}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-white truncate">
+                      ОВДП ({g.currency})
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-400 truncate">
+                      {g.count} вып. · {g.units} шт. · {g.weightedRate.toFixed(1)}%
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0 text-right">
+                  <div>
+                    <div className="text-sm font-bold font-mono text-white">
+                      {formatMoney(g.invested, g.currency, privacyMode)}
+                    </div>
+                    {g.currency !== 'UAH' && (
+                      <div className="text-[11px] font-mono text-slate-400">
+                        {formatMoney(g.uahValue, 'UAH', privacyMode)}
+                      </div>
+                    )}
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-600 group-hover:text-slate-300" />
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 6. Installments (Покупка частями) */}
       <section className="wallet-card overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-800/70 flex items-center justify-between">
           <div className="flex items-center gap-2 min-w-0">
